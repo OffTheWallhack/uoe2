@@ -644,7 +644,7 @@ function shopWants(W, T, b) {
   return true;
 }
 function assignTown(W, T) {
-  const S = W.S, people = T ? S.people.filter(p => !p.pioneer && townOf(W, p).id === T.id) : S.people, n = people.length; if (!n) return;
+  const S = W.S, people = T ? S.people.filter(p => !p.pioneer && !p.kid && townOf(W, p).id === T.id) : S.people.filter(p => !p.kid), n = people.length; if (!n) return;
   const R = resOf(S, T), mine = S.b.filter(b => b.done && (!T || b.town === T.id));
   const sites = S.b.filter(b => isSite(b) && (!T || b.town === T.id || b.type === "bridge" || b.by === "mayor")).length, mayorSite = S.b.some(b => !b.done && b.by === "mayor");
   const fields = mine.filter(b => TYPES[b.type].field).length;
@@ -929,6 +929,49 @@ function walk(W, p, spd) {
   if (inR && W.S.phase === "settled" && !p.trek) { const k = okey(p.x, p.y); W.S.wade[k] = (W.S.wade[k] || 0) + (p.trade || p.job === "visit" || p.state === "pioneer" ? 3 : 1); }
   return false;
 }
+// ---------- children ----------
+// A house where at least two grown-ups live, in a village that is well fed, now and then welcomes a child. Children play around the
+// village by day, sleep early, eat with the others and after one day of real time they grow up and take a trade.
+export const KID_TICKS = 345600; // 24 hours
+function births(W) {
+  const S = W.S; if (S.people.length < 8 || rnd(W) > .4) return;
+  const homes = [];
+  for (const b of S.b) {
+    const T = TYPES[b.type]; if (!b.done || b.upTo || !T.beds || T.hall) continue;
+    const tw = S.towns.find(t => t.id === b.town); if (!tw || tw.hungry || tw.cold) continue;
+    const ad = S.people.filter(p => p.home === b.id && !p.kid && !p.pioneer && !p.trek); if (ad.length < 2 || S.people.some(p => p.kid && p.home === b.id)) continue;
+    const pop = townPop(W, tw), kids = S.people.filter(p => p.kid && townOf(W, p).id === tw.id).length;
+    if (kids >= Math.max(1, Math.floor(pop / 5)) || resOf(S, tw).food < 20 + pop * 3) continue;
+    homes.push([b, ad, tw]);
+  }
+  if (!homes.length) return;
+  const [b, ad, tw] = homes[(rnd(W) * homes.length) | 0], d = doorOf(b), p = newPerson(W, d.x, d.y);
+  p.kid = S.tick + KID_TICKS; p.role = "kid"; p.home = b.id; p.par = [ad[0].name, ad[1].name]; p.state = "play"; p.act = "Taking the first steps";
+  S.people.push(p); addLog(W, "A child was born in " + tw.name + ": little " + p.name + ", to " + ad[0].name + " and " + ad[1].name + ".");
+  W.events.push({ k: "born", p, town: tw.name }); milestone(W, "child", "First Child", "Small feet run around the square. In a day the child will be grown.");
+}
+function kidStep(W, p, H, spd) {
+  const S = W.S;
+  if (S.tick >= p.kid) { p.kid = 0; p.role = "wood"; p.roleAt = 0; p.asleep = false; p.state = "idle"; p.t = 1; const h = homeFor(W); if (h && S.people.filter(q => q.home === p.home).length > (TYPES[(S.b.find(b => b.id === p.home) || {}).type] || {}).beds) p.home = h; addLog(W, p.name + " has grown up and is looking for a trade."); W.events.push({ k: "grown", p }); return; }
+  const tw = townOf(W, p), hb = S.b.find(b => b.id === p.home);
+  if (H >= 20.3 || H < 6.8) { // early to bed
+    if (p.state === "sleep") return;
+    if (p.state !== "bed") { const d = hb ? doorOf(hb) : { x: tw.x, y: tw.y + 2 }; p.state = "bed"; p.tx = d.x; p.ty = d.y; p.act = "Running home to bed"; }
+    if (walk(W, p, spd * 1.1)) { p.state = "sleep"; p.asleep = true; p.act = "Sleeping"; } return;
+  }
+  if (p.state === "sleep") { p.asleep = false; p.t = 0; }
+  if (p.state === "play" && p.t > 0) { p.t -= DT; return; }
+  if (p.state === "play" && Math.hypot(p.tx - p.x, p.ty - p.y) >= .25) { if (walk(W, p, spd * 1.15)) p.t = 1.5 + rnd(W) * 6; return; }
+  // the next game: with another child, with the dog, or somewhere around the square and the houses
+  const mates = S.people.filter(q => q.kid && q !== p && !q.asleep && Math.hypot(q.x - p.x, q.y - p.y) < 40), g = rnd(W), dog = S.dog, winter = seasonOf(clockOf(S).month) === "winter";
+  let c = null, r = 4.5;
+  if (g < .4 && mates.length) { c = mates[(rnd(W) * mates.length) | 0]; r = 1.6; p.act = winter ? "Throwing snowballs at " + c.name : "Playing tag with " + c.name; }
+  else if (g < .6 && dog && !dog.sleep && Math.hypot(dog.x - p.x, dog.y - p.y) < 30) { c = dog; r = 1; p.act = "Chasing " + dog.name; }
+  else if (g < .8 && hb) { c = center(hb); p.act = winter ? "Playing in the snow" : "Playing by the house"; }
+  else { c = { x: tw.x, y: tw.y + 2 }; r = 7; p.act = "Running around the square"; }
+  p.state = "play"; p.t = 1;
+  for (let k = 0; k < 6; k++) { const a = rnd(W) * 6.283, x = c.x + Math.cos(a) * r * (.4 + rnd(W) * .6), y = c.y + Math.sin(a) * r * (.4 + rnd(W) * .6); if (wet(x, y) || occAt(W, x, y)) continue; p.tx = x; p.ty = y; p.t = 0; break; }
+}
 const AT_SPOT = new Set(["rest", "scout", "construct", "sow", "harvest", "tend", "visit", "trade"]);
 function updatePerson(W, p, H) {
   const S = W.S, cm = camp(W);
@@ -938,6 +981,7 @@ function updatePerson(W, p, H) {
   if (S.phase === "choose") { p.t -= DT; if (p.t < 0) { p.t = 3 + rnd(W) * 5; const a = rnd(W) * 6.3; p.tx = S.wagon.x - 1 + Math.cos(a) * 2; p.ty = S.wagon.y + 1.2 + Math.sin(a) * 1.4; } walk(W, p, .6); return; }
   if (S.phase === "travel") { const q = pathAt(S, S.wagon.d - 1.4 - (p.id % 5) * .9); p.tx = q.x + (p.id % 2 ? .7 : -.7); p.ty = q.y + (p.id % 2 ? -.5 : .5); walk(W, p, 1.6); if (p.moving) addWear(W, p.x, p.y, .012 * DT); return; }
   p.revT -= DT; if (p.revT <= 0) { p.revT = .75; reveal(W, p.x, p.y, p.trek ? ((S.gv || 0) >= 3 ? 9 : 7.5) : p.job === "scout" ? 6 : 3.4); }
+  if (p.kid) { kidStep(W, p, H, spd); return; }
   switch (p.state) {
     case "arrive": if (walk(W, p, spd)) { p.state = "idle"; p.t = 1; } break;
     case "idle": case "wait": p.t -= DT; if (p.t <= 0) think(W, p, H); break;
@@ -1143,7 +1187,7 @@ function planTown(W, T) {
   const S = W.S, hall = hallOf(W, T); if (!hall) return;
   const c = center(hall), mine = S.b.filter(b => b.town === T.id), ppl = S.people.filter(p => townOf(W, p).id === T.id && !p.pioneer), n = ppl.length;
   const has = t => mine.some(b => b.type === t), cnt = t => mine.filter(b => b.type === t).length, first = T.id === 1;
-  if (n >= 6 && ppl.filter(p => p.watch).length < 1 + (n >= 16 ? 1 : 0)) { const free = ppl.filter(p => !p.watch && !p.trek && !p.pioneer), w = free.find(p => p.trait === "night owl") || free[free.length - 1]; if (w) { w.watch = 1; addLog(W, w.name + " became the night watchman of " + T.name + ". Someone keeps a lantern lit all night."); } }
+  if (n >= 6 && ppl.filter(p => p.watch).length < 1 + (n >= 16 ? 1 : 0)) { const free = ppl.filter(p => !p.kid && !p.watch && !p.trek && !p.pioneer), w = free.find(p => p.trait === "night owl") || free[free.length - 1]; if (w) { w.watch = 1; addLog(W, w.name + " became the night watchman of " + T.name + ". Someone keeps a lantern lit all night."); } }
   if (mine.some(b => isSite(b) && b.by === "ai")) return;
   let beds = 0; for (const b of mine) if (b.done && TYPES[b.type].beds) beds += TYPES[b.type].beds;
   const free = beds - n, R = resOf(S, T), cap = capT(W, T);
@@ -1407,7 +1451,7 @@ function trekLaunch(W, tx, ty, by) {
   const T = dryNear(tx, ty); if (!T) return "That is open water. Pick land.";
   if (!landRoute(W, h, T)) return "There is no way there on foot (water or cliffs are in the way).";
   const score = p => (p.role === "scout" ? 3 : 0) + (p.trait === "curious" ? 2 : p.trait === "early riser" || p.trait === "hard worker" ? 1 : 0);
-  const pool = S.people.filter(p => !p.pioneer && !p.watch && !p.trek && !p.carry && !p.asleep && !p.inside && p.state !== "bed" && p.state !== "sleep" && p.role !== "build");
+  const pool = S.people.filter(p => !p.kid && !p.pioneer && !p.watch && !p.trek && !p.carry && !p.asleep && !p.inside && p.state !== "bed" && p.state !== "sleep" && p.role !== "build");
   if (pool.length < 2) return "Not enough free hands right now.";
   pool.sort((a, b) => score(b) - score(a) || a.id - b.id);
   const mem = pool.slice(0, S.people.length >= 9 ? 3 : 2);
@@ -1570,7 +1614,7 @@ function dryNearWater(x, y) { if (isWater(x, y)) return { x, y }; for (let r = 2
 function sailLaunch(W, bt, legs, by) {
   const S = W.S, hb = S.b.find(q => q.id === bt.hb); if (!hb || !legs.length) return "No unexplored water is in reach.";
   const score = p => (p.role === "scout" ? 3 : 0) + (p.role === "food" ? 2 : 0) + (p.trait === "curious" ? 1 : 0);
-  const pool = S.people.filter(p => !p.pioneer && !p.watch && !p.trek && !p.carry && !p.asleep && !p.inside && p.state !== "bed" && p.state !== "sleep" && p.role !== "build" && (townOf(W, p).id === hb.town || Math.hypot(p.x - hb.x, p.y - hb.y) < 50));
+  const pool = S.people.filter(p => !p.kid && !p.pioneer && !p.watch && !p.trek && !p.carry && !p.asleep && !p.inside && p.state !== "bed" && p.state !== "sleep" && p.role !== "build" && (townOf(W, p).id === hb.town || Math.hypot(p.x - hb.x, p.y - hb.y) < 50));
   if (pool.length < 2) return "Not enough free hands for the boat.";
   pool.sort((a, b) => score(b) - score(a) || a.id - b.id); const crew = pool.slice(0, S.people.length >= 14 ? 3 : 2);
   legs[legs.length - 1].last = 1;
@@ -1754,6 +1798,7 @@ export function step(W) {
     for (const bt of S.boats.slice()) boatStep(W, bt, H);
     S.planT -= DT; if (S.planT <= 0) { S.planT = 150; plan(W); }
     S.marketT -= DT; if (S.marketT <= 0) { S.marketT = 60; marketUpdate(W); }
+    S.kidT = (S.kidT ?? 600) - DT; if (S.kidT <= 0) { S.kidT = 600; births(W); }
     S.tradeT -= DT; if (S.tradeT <= 0) { S.tradeT = 45; tradeAI(W, H); }
     // newcomers
     S.arriveT -= DT;
@@ -1853,7 +1898,7 @@ function tradeAI(W, H) {
     if (!seller) continue;
     const sR = resOf(S, seller), bR = resOf(S, buyer), amt = Math.min(24, Math.floor(sR[k] - capT(W, seller) * .45), Math.floor(capT(W, buyer) * .5 - bR[k]));
     if (amt < 6) continue;
-    const cand = S.people.filter(p => !p.pioneer && !p.watch && !p.trek && !p.carry && !p.trade && !p.asleep && !p.inside && p.role !== "build" && (p.state === "idle" || p.state === "wait") && townOf(W, p).id === seller.id);
+    const cand = S.people.filter(p => !p.kid && !p.pioneer && !p.watch && !p.trek && !p.carry && !p.trade && !p.asleep && !p.inside && p.role !== "build" && (p.state === "idle" || p.state === "wait") && townOf(W, p).id === seller.id);
     if (!cand.length) continue;
     const p = cand[(rnd(W) * cand.length) | 0], dest = S.b.find(b => b.done && b.town === buyer.id && b.type === "store") || hallOf(W, buyer); if (!dest) continue;
     const d = doorOf(dest), price = Math.round((localPrice(W, seller, k) + localPrice(W, buyer, k)) / 2 * 1000) / 1000;
@@ -1976,7 +2021,7 @@ function expeditions(W) {
   const v3 = (S.gv || 0) >= 3, need = v3 ? 10 + 4 * (S.towns.length - 1) : 12 + 6 * (S.towns.length - 1), since = S.tick - (S.lastFound || 0), full = S.towns.some(t => KINDS.filter(k => resOf(S, t)[k] >= capT(W, t) * .8).length >= 2), gap = v3 ? (full ? 18000 : 43200) : (full ? 36000 : 72000);
   if (n < need || since < gap || S.towns.length >= (v3 ? 16 : 10)) return;
   const site = townSite(W); if (!site) { S.lastFound = S.tick - gap + 9000; S.wantLand = S.tick; return; } // nothing known is worth it yet: send explorers first
-  const src = site.from, cand = S.people.filter(p => townOf(W, p).id === src.id && !p.carry && p.state !== "sleep" && p.role !== "build" && !p.watch && !p.trek);
+  const src = site.from, cand = S.people.filter(p => !p.kid && townOf(W, p).id === src.id && !p.carry && p.state !== "sleep" && p.role !== "build" && !p.watch && !p.trek);
   if (cand.length < 6) return;
   const mem = cand.slice(-3), used = new Set(S.towns.map(t => t.name)), names = TOWN_NAMES.filter(q => !used.has(q)), name = names[(rnd(W) * names.length) | 0] || "Newtown " + (S.towns.length + 1);
   S.exp = { members: mem.map(p => p.id), x: site.x, y: site.y, at: S.tick, name, from: src.name, fx: src.x, fy: src.y, why: site.why, gap: site.gap || TOWN_GAP, wid: site.wonder ? site.wonder.id : 0 };
@@ -2077,7 +2122,7 @@ export function serialize(W) {
   const S = W.S, chunks = {};
   for (const ch of W.chunks.values()) {
     const o = {}; let any = false;
-    const wb = []; let last = -1; for (let i = 0; i < ch.wear.length; i++) { const v = ch.wear[i]; if (!v) continue; varint(wb, i - last - 1); varint(wb, v); last = i; }
+    const wb = []; let last = -1; if (!ch.wl || ch.wl.length) for (let i = 0; i < ch.wear.length; i++) { const v = ch.wear[i]; if (!v) continue; varint(wb, i - last - 1); varint(wb, v); last = i; }
     if (wb.length) { o.w = b64(Uint8Array.from(wb)); any = true; }
     if (ch.fog.some(v => v === 0)) { o.f = rle(ch.fog); any = true; } else { o.f = 0; any = true; }
     const tf = []; ch.trees.forEach(t => { if (t.felled || t.logs < 3 || t.gone || t.i >= ch.nb) tf.push([t.i, t.felled ? 1 : 0, t.logs, Math.round(t.regrow || 0), t.cleared ? 1 : 0, t.sapling ? 1 : 0, t.gone ? 1 : 0, Math.round(t.rot || 0)]); }); if (tf.length) { o.t = tf; any = true; }

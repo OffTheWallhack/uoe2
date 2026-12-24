@@ -54,6 +54,16 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;font:in
 .kf li.out{opacity:0}
 @keyframes kfin{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.kf li{animation:none}}
+/* darker corners: one still picture laid over the map by the browser, not painted again in every frame */
+#clouds{position:absolute;left:0;right:0;top:calc(var(--top) + env(safe-area-inset-top));bottom:calc(var(--cmd) + env(safe-area-inset-bottom));overflow:hidden;pointer-events:none;z-index:1}
+#clouds i{position:absolute;left:0;top:0;display:block;will-change:transform}
+#vig{position:absolute;left:0;right:0;top:calc(var(--top) + env(safe-area-inset-top));bottom:calc(var(--cmd) + env(safe-area-inset-bottom));pointer-events:none;z-index:1;background:radial-gradient(ellipse 72% 72% at 50% 50%,rgba(0,0,0,0) 52%,rgba(0,0,0,.4) 100%)}
+/* the hours while you were away */
+.cu{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--cmd) + env(safe-area-inset-bottom) + 10px);width:min(420px,calc(100% - 16px));padding:8px 10px;z-index:5}
+.curow{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px}
+.curow .btn{min-height:36px;padding:4px 14px;flex:none}
+.cutrack{height:6px;margin-top:8px;background:#120b05;border:1px solid var(--trim);overflow:hidden}
+.cutrack i{display:block;height:100%;background:var(--gold);transform-origin:left;transform:scaleX(0)}
 /* town names on the map */
 .labels{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
 .tl{position:absolute;left:0;top:0;font:15px/1 var(--pix);color:#fff4d0;text-shadow:0 0 3px #000,0 1px 0 #000,1px 0 0 #000,-1px 0 0 #000;white-space:nowrap;letter-spacing:.04em}
@@ -160,7 +170,7 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;font:in
 .busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#141a17;font:700 16px var(--display);color:var(--gold);z-index:9}
 .busyact{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--cmd) + env(safe-area-inset-bottom) + 66px);font:12px var(--pix);color:var(--gold);background:rgba(20,12,6,.85);padding:3px 9px;border:1px solid var(--trim);z-index:3}
 .modal{position:absolute;inset:0;background:rgba(6,8,6,.6);display:flex;align-items:center;justify-content:center;z-index:8;padding:16px}
-.modal .card2{max-width:440px;width:100%;padding:16px 18px}
+.modal .card2{max-width:440px;width:100%;padding:16px 18px;max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
 .modal h2{font:700 20px var(--display);color:var(--gold);text-shadow:0 2px 0 #000;margin:0 0 10px}
 .modal ul{margin:0 0 14px;padding-left:18px}.modal li{margin:3px 0}
 /* phones */
@@ -191,6 +201,9 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;font:in
 <body>
 <div id="stage">
   <canvas id="cv" aria-label="The village, pixel-art isometric view"></canvas>
+  <div id="clouds" aria-hidden="true" hidden><i></i></div>
+  <div id="vig" aria-hidden="true"></div>
+  <div class="cu carved" id="cu" hidden role="status"><div class="curow"><span id="cutxt"></span><button class="btn" id="cuskip">Skip</button></div><div class="cutrack"><i id="cubar"></i></div></div>
   <header class="top">
     <button class="res" id="resbar" aria-label="Village overview">
       <div class="r" id="food" title="Food"><img class="pi" data-ic="food" alt=""><b id="rfood">0</b><small>Food</small></div>
