@@ -47,7 +47,7 @@ async function doAct(a) {
   catch (e) { say("Could not reach the server. Try again."); }
   busyAct = false; $("busyact").hidden = true;
 }
-function afterAct(a) { if (a.k === "cfg" || a.k === "buy" || a.k === "sell") { setSig = ""; mktSig = ""; vilSig = ""; } if (a.k === "trek" || a.k === "sail") { exploreMode = false; view.ghost = null; showPlace(false); gridSig = ""; } if (a.k === "trekcancel") gridSig = ""; if (a.k === "place") { buildType = null; view.ghost = null; showPlace(false); gridSig = ""; } if (a.k === "settle") { view.ghost = null; $("settlebar").hidden = true; mode = "follow"; } refreshSel(); }
+function afterAct(a) { if (a.k === "cfg" || a.k === "buy" || a.k === "sell") { setSig = ""; mktSig = ""; vilSig = ""; } if (a.k === "trek" || a.k === "sail" || a.k === "sight") { exploreMode = false; view.ghost = null; showPlace(false); gridSig = ""; } if (a.k === "trekcancel") gridSig = ""; if (a.k === "place") { buildType = null; view.ghost = null; showPlace(false); gridSig = ""; } if (a.k === "settle") { view.ghost = null; $("settlebar").hidden = true; mode = "follow"; } refreshSel(); }
 function say(t) { feed("💬", t); }
 // ---------- sandbox persistence ----------
 function saveSandbox(idle) { if (LIVE || !W) return; if (idle && window.requestIdleCallback) { requestIdleCallback(() => saveSandbox(), { timeout: 3000 }); return; } try { localStorage.setItem("uoe2-sandbox", JSON.stringify(M.serialize(W))); } catch (e) { } }
@@ -58,7 +58,8 @@ function setClock(S, hour, nearest) {
 }
 function newSandbox(seed) { W = M.createWorld(seed, Date.now()); setClock(W.S, 7.5, true); G.setWorld(W); centerOn(W.S.wagon.x, W.S.wagon.y); renderLog(true); }
 // ---------- UI ----------
-let gridMode = "main", gridSig = "", selKey = null;
+let gridMode = "main", gridSig = "", selKey = null, tray = null; // tray: what is open above the dock on phones (build, explore, orders)
+const isPh = () => document.body.classList.contains("ph");
 function toast(title, txt) { feed(title ? "🏆" : "💬", title || txt, title ? txt : ""); }
 // small "kill feed" in the top-left corner: one line per event, fades on its own, tap to dismiss
 function feed(emo, txt, more) {
@@ -80,7 +81,7 @@ function renderLog(force) {
 function ui() {
   const S = W.S, cap = S.towns.length > 1 ? M.capOf(W) + "×" + S.towns.length : M.capOf(W), beds = M.bedsTotal(W), TR = M.totalRes(S), coins = S.towns.reduce((n, t) => n + (t.coin || 0), 0);
   $("rfood").textContent = Math.round(TR.food); $("rwood").textContent = Math.round(TR.wood); $("rstone").textContent = Math.round(TR.stone);
-  $("coinr").hidden = !(S.phase === "settled" && (coins > 0.0049 || S.trade.n)); $("rcoin").textContent = coins.toFixed(coins < 10 ? 2 : 1); $("cap").parentElement.hidden = !$("coinr").hidden; $("rpop").textContent = S.people.length + (S.phase === "settled" ? "/" + beds : "");
+  $("coinr").hidden = !(S.phase === "settled" && (coins > 0.0049 || S.trade.n)); $("rcoin").textContent = coins.toFixed(isPh() ? 0 : coins < 10 ? 2 : 1); $("cap").parentElement.hidden = !$("coinr").hidden; $("rpop").textContent = S.people.length + (S.phase === "settled" ? "/" + beds : "");
   $("cap").textContent = cap; $("food").classList.toggle("low", S.hungry);
   const clk = M.clockOf(S), hour = view.hourOverride ?? clk.hour, sea = view.seasonOverride || M.seasonOf(clk.month), wk = view.weatherOverride || S.weather.kind;
   const kids = S.people.reduce((q, p) => q + (p.kid ? 1 : 0), 0); $("rpop").parentElement.title = "Villagers / beds" + (kids ? " (" + kids + " children)" : "");
@@ -93,6 +94,8 @@ function ui() {
   else if (S.rally) { const r = M.rallyStr(S), nm = { wood: "Wood", food: "Food", stone: "Stone", build: "Builders" }[S.rally.type]; banner("Rally: all hands on " + nm.toLowerCase() + "!", (r >= 1 ? "Everyone who can is helping." : "The rush is calming down…") + " Tap " + nm + " again to stop."); }
   else banner(null);
   { const T0 = S.towns && S.towns[0]; $("vname").textContent = S.phase === "settled" ? (T0 ? T0.name : "Village") + (S.towns && S.towns.length > 1 ? " +" + (S.towns.length - 1) : "") : "Settlers"; }
+  $("vtime").textContent = isPh() ? hhmm(hour) : "";
+  { const g = S.phase === "settled" && S.gi !== undefined ? M.goalNow(W) : null, el = $("goal"); el.hidden = !g; if (g) { const q = g.have + "/" + g.n; if (el.dataset.k !== S.gi + q) { el.dataset.k = S.gi + q; $("gtxt").textContent = g.t; $("gnum").textContent = q; $("gbar").style.transform = "scaleX(" + (g.have / g.n).toFixed(3) + ")"; } } }
   renderLog(false); fillGrid(); fillSel(); if (!$("booksheet").hidden) fillBook();
 }
 // ---- command buttons (AoE-style grid) ----
@@ -106,30 +109,51 @@ function cbtn(label, ic, on, fn, opt = {}) {
   b.addEventListener("click", e => { e.stopPropagation(); if (!opt.locked) fn(); else toast("", opt.title); }); return b;
 }
 let exploreMode = false; const thumbs = {};
+function openTray(t, keep) { tray = tray === t ? null : t; if (!keep) { if (buildType || exploreMode) { buildType = null; exploreMode = false; view.ghost = null; showPlace(false); } } if (tray) { selId = 0; selInfo = null; selKey = null; for (const s of ["logsheet", "menusheet", "booksheet", "wmapsheet"]) $(s).hidden = true; } gridSig = ""; fillGrid(); fillSel(); }
+function pickSight(q) { selId = 0; selInfo = { t: q.big ? "Something great in the mist" : "A glint in the mist", d: "About " + q.d + " steps to the " + q.dir + ". Nobody has been there yet. The trip takes about a quarter of an hour.", sg: q.id }; selKey = null; fillSel(); }
 function fillGrid() {
   const S = W.S, g = $("grid"), settled = S.phase === "settled";
-  const sig = [gridMode, OWNER, settled, buildType, S.rally && S.rally.type, S.rally && Math.floor(S.rally.t / 6), JSON.stringify(S.ms), !!S.trek, exploreMode].join("|"); if (sig === gridSig) return; gridSig = sig; g.textContent = "";
+  if (isPh()) { gridMode = tray === "build" ? "build" : tray === "explore" ? "explore" : "main"; } g.classList.toggle("closed", isPh() && !tray); document.body.classList.toggle("tray", isPh() && !!tray);
+  for (const b of $("dock").children) b.classList.toggle("on", b.dataset.d === tray || (b.dataset.d === "book" && !$("booksheet").hidden) || (b.dataset.d === "map" && !$("wmapsheet").hidden));
+  const sgs = settled && OWNER ? M.sightings(W) : []; $("sgn").hidden = !sgs.length || !!S.trek; $("sgn").textContent = sgs.length;
+  const sig = [tray, gridMode === "explore" ? sgs.map(q => q.id).join() + (S.trek ? S.trek.i + ":" + S.trek.sg : "") : "", M.feastWhy(W), S.feast > S.tick ? Math.floor((S.feast - S.tick) / 240) : "", gridMode, OWNER, settled, buildType, S.rally && S.rally.type, S.rally && Math.floor(S.rally.t / 6), JSON.stringify(S.ms), !!S.trek, exploreMode].join("|"); if (sig === gridSig) return; gridSig = sig; g.textContent = "";
   if (!OWNER) { const p = document.createElement("p"); p.className = "meta"; p.style.cssText = "grid-column:1/-1;margin:4px;font-size:12px;color:var(--muted)"; p.textContent = "You are watching. Only the Mayor can give orders."; g.appendChild(p); return; }
   if (!settled) { const p = document.createElement("p"); p.style.cssText = "grid-column:1/-1;margin:4px;font-size:12px;color:var(--muted)"; p.textContent = S.phase === "choose" ? "Tap the land to pick where your people settle." : "On the way…"; g.appendChild(p); return; }
+  const trayHead = t => { if (!isPh()) return; const h = elx("div", "trayh", t), x = elx("button", "btn"); x.style.cssText = "width:36px;height:36px;padding:0;min-height:0"; x.setAttribute("aria-label", "Close"); x.appendChild(iconEl("x", 2)); x.addEventListener("click", () => openTray(null)); h.appendChild(x); g.appendChild(h); };
+  if (gridMode === "explore") {
+    trayHead("Explore"); if (!isPh()) g.appendChild(cbtn("Back", "back", 0, () => { gridMode = "main"; gridSig = ""; }));
+    const l = elx("div", "sgl"); g.appendChild(l);
+    if (S.trek) { const T = S.trek, lead = S.people.find(q => q.id === T.members[0]), r = elx("div", "sgr"), d = elx("div"); d.append(elx("b", null, T.name), elx("small", null, (lead ? lead.act : "On the way") + " · stop " + Math.min(T.i + 1, T.path.length) + " of " + T.path.length)); const go = elx("button", "btn", "Show"), rc = elx("button", "btn", "Recall"); go.addEventListener("click", () => { if (lead) centerOn(lead.x, lead.y); openTray(null); }); rc.addEventListener("click", () => doAct({ k: "trekcancel" })); r.append(d, go, rc); l.appendChild(r); }
+    for (const q of sgs) { const r = elx("div", "sgr" + (q.big ? " grand" : "")), d = elx("div"), here = S.trek && S.trek.sg === q.id; r.appendChild(elx("span", "q", "?")); d.append(elx("b", null, q.big ? "Something great in the mist" : "A glint in the mist"), elx("small", null, q.dir[0].toUpperCase() + q.dir.slice(1) + " · " + q.d + " steps")); r.appendChild(d); const go = elx("button", "btn", "Look"); go.addEventListener("click", () => { centerOn(q.x, q.y); openTray(null); pickSight(q); }); r.appendChild(go); if (!S.trek) { const sd = elx("button", "btn gold", "Send"); sd.addEventListener("click", () => doAct({ k: "sight", id: q.id })); r.appendChild(sd); } else if (here) d.lastChild.textContent += " · explorers are heading here"; l.appendChild(r); }
+    if (!sgs.length) l.appendChild(elx("p", "meta", "Nothing glints near the known land right now. Send explorers to any place you like."));
+    if (!S.trek) { const o = elx("button", "btn", "Choose a place on the map"); o.style.minHeight = "44px"; o.addEventListener("click", () => { exploreMode = true; buildType = null; view.ghost = null; if (isPh()) openTray(null, true); else { gridMode = "main"; gridSig = ""; } showPlace(true); }); l.appendChild(o); }
+    return;
+  }
   if (gridMode === "main") {
-    g.appendChild(cbtn("Build", "build", 0, () => { gridMode = "build"; gridSig = ""; }));
-    g.appendChild(S.trek ? cbtn("Recall", "back", 0, () => doAct({ k: "trekcancel" }), { title: "Call the explorers back home" }) : cbtn("Explore", "globe", 0, () => { exploreMode = true; buildType = null; view.ghost = null; gridSig = ""; showPlace(true); }, { on: exploreMode, title: "Send a few villagers on an expedition to find wonders" }));
+    trayHead("Orders"); const fw = M.feastWhy(W), fc = M.feastCost(W), feastB = () => cbtn("Feast", "feast", 0, () => { if (fw) say(fw); else doAct({ k: "feast" }); }, { on: S.feast > S.tick, badge: S.feast > S.tick ? Math.ceil((S.feast - S.tick) / 240) + "m" : fw ? null : "READY", title: "Feast: " + fc.food + " food" + (fc.beer ? " and " + fc.beer + " ale" : "") + ". For an hour everyone walks faster and newcomers hurry here." });
+    if (isPh()) { g.appendChild(feastB()); } else g.appendChild(cbtn("Build", "build", 0, () => { gridMode = "build"; gridSig = ""; }));
+    if (!isPh()) g.appendChild(feastB());
+    if (!isPh()) g.appendChild(cbtn("Explore", "spy", 0, () => { gridMode = "explore"; gridSig = ""; }, { on: exploreMode, badge: S.trek ? "OUT" : sgs.length ? String(sgs.length) : null, title: "See what glints in the mist and send explorers" }));
     const lbl = document.createElement("div"); lbl.className = "glab"; lbl.textContent = "Rally"; g.appendChild(lbl);
     for (const [t, ic, lab] of [["wood", "axe", "Wood"], ["food", "basket", "Food"], ["stone", "pick", "Stone"], ["build", "flag", "Builders"]]) {
       const on = !!(S.rally && S.rally.type === t);
       g.appendChild(cbtn(lab, ic, 0, () => doAct({ k: "rally", type: on ? "off" : t }), { on, badge: on ? "ON" : "OFF", meter: on ? Math.max(0, 1 - S.rally.t / 120) : null, title: on ? "Rally on " + lab + " is running. Tap to stop it." : "Rally: send everyone to " + lab.toLowerCase() + " for a while" }));
     }
+    if (isPh()) { const n = elx("p", "meta", "Feast: " + fc.food + " food" + (fc.beer ? " and " + fc.beer + " ale" : "") + ". For an hour everyone walks faster and newcomers hurry here." + (fw ? " " + fw : "") + " The other orders call all hands to one kind of work for two minutes."); n.style.cssText = "grid-column:1/-1;margin:2px 0 0;font-size:12.5px;line-height:1.4;color:var(--muted)"; g.appendChild(n); }
   } else {
-    g.appendChild(cbtn("Back", "back", 0, () => { gridMode = "main"; buildType = null; view.ghost = null; showPlace(false); gridSig = ""; }));
+    trayHead("Build"); if (!isPh()) g.appendChild(cbtn("Back", "back", 0, () => { gridMode = "main"; buildType = null; view.ghost = null; showPlace(false); gridSig = ""; }));
     for (const t of M.BUILD_MENU) {
       const T = M.TYPES[t], locked = T.unlock && !S.ms[T.unlock]; if (!thumbs[t]) thumbs[t] = G.thumb(t, 44);
       const cost = Object.entries(T.cost).map(([k, v]) => v + " " + (M.GOOD_NAME[k] || k).toLowerCase()).join(", ");
-      const short = { pit: "Pit", hut: "Hut", longhouse: "Long", timber: "Timber", stonehouse: "Stone", granary: "Granary", woodshed: "Firewood", sawmill: "Sawmill", mason: "Mason", bakery: "Bakery", brewery: "Brewery", market: "Market", store: "Store", wcut: "Wood", forage: "Forage", fisher: "Fish", quarry: "Quarry", field: "Field", mill: "Mill", fold: "Sheep", apiary: "Bees", well: "Well", tavern: "Tavern", chapel: "Chapel", tower: "Tower", bridge: "Bridge", fill: "Fill", torch: "Torch", bench: "Bench" }[t] || t;
+      const short = { pit: "Pit", hut: "Hut", longhouse: "Long", timber: "Timber", stonehouse: "Stone", granary: "Granary", woodshed: "Firewood", sawmill: "Sawmill", mason: "Mason", bakery: "Bakery", brewery: "Brewery", market: "Market", store: "Store", wcut: "Wood", forage: "Forage", fisher: "Fish", harbor: "Harbour", quarry: "Quarry", field: "Field", mill: "Mill", fold: "Sheep", apiary: "Bees", well: "Well", tavern: "Tavern", chapel: "Chapel", tower: "Tower", bridge: "Bridge", fill: "Fill", torch: "Torch", bench: "Bench" }[t] || t;
       const c = document.createElement("canvas"); c.width = 44; c.height = 44; c.getContext("2d").drawImage(thumbs[t], 0, 0);
-      g.appendChild(cbtn(short, c, 0, () => { buildType = t; if (t === "bridge") toast("", "Tap on the water at the narrow spot where the bridge should go."); if (t === "fill") toast("", "Tap on shallow water right by the shore."); view.ghost = null; showPlace(true); gridSig = ""; selId = 0; selKey = null; }, { on: buildType === t, locked, title: locked ? M.UNLOCK_TEXT[T.unlock] : T.name + " · " + cost }));
+      g.appendChild(cbtn(short, c, 0, () => { buildType = t; if (t === "bridge") toast("", "Tap on the water at the narrow spot where the bridge should go."); if (t === "fill") toast("", "Tap on shallow water right by the shore."); view.ghost = null; if (isPh()) openTray(null, true); showPlace(true); gridSig = ""; selId = 0; selKey = null; }, { on: buildType === t, locked, title: locked ? M.UNLOCK_TEXT[T.unlock] : T.name + " · " + cost }));
     }
   }
 }
+$("goal").addEventListener("click", () => { const g = M.goalNow(W); selId = 0; selInfo = { t: g.t, d: g.d + " Reward: " + M.rewardText(g.rw) + "." }; selKey = null; fillSel(); });
+$("dock").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset.d; if (d === "book") { openTray(null); openBook(bookTab); } else if (d === "map") { openTray(null); sheet("wmapsheet"); if (!$("wmapsheet").hidden) drawWMap(true); } else { openTray(d); } gridSig = ""; fillGrid(); });
+$("logbtn2").addEventListener("click", () => { sheet("logsheet"); renderLog(true); });
 // ---- the big world map ----
 function drawWMap(force) {
   if (!W || $("wmapsheet").hidden) return; const S = W.S, c = $("wmapc"); if (!G.worldMap(c, force)) return;
@@ -161,7 +185,7 @@ function fillSel() {
         if (row.childNodes.length) box.appendChild(row);
       }
     };
-  } else if (selInfo) { key = "i" + selInfo.t + selInfo.d; build = () => { h3(box, selInfo.t); para(box, selInfo.d); }; }
+  } else if (selInfo) { key = "i" + selInfo.t + selInfo.d + !!S.trek; build = () => { h3(box, selInfo.t); para(box, selInfo.d); if (selInfo.sg && OWNER) { const row = elx("div", "row"), sd = elx("button", "btn gold", S.trek ? "Explorers are already out" : "Send explorers (24 food)"); sd.disabled = !!S.trek; const id = selInfo.sg; sd.addEventListener("click", () => { selInfo = null; doAct({ k: "sight", id }); }); row.appendChild(sd); box.appendChild(row); } }; }
   else {
     const n = S.people.length, by = {}; for (const p of S.people) by[p.role] = (by[p.role] || 0) + 1;
     key = ["v", n, S.phase, JSON.stringify(by), S.b.filter(q => !q.done).length].join();
@@ -172,7 +196,9 @@ function fillSel() {
       const l = S.log[0]; if (l) para(box, l.t, "meta");
     };
   }
+  const idle = !buildType && !b && !selInfo; box.classList.toggle("idle", idle || !!tray); document.body.classList.toggle("picked", isPh() && !idle && !tray); document.body.classList.toggle("busybar", !!catchup || !$("placebar").hidden || !$("settlebar").hidden);
   if (key === selKey) return; selKey = key; box.textContent = ""; build();
+  if (isPh() && !buildType) { const x = elx("button", "btn sx"); x.setAttribute("aria-label", "Close"); x.appendChild(iconEl("x", 2)); x.addEventListener("click", () => { selId = 0; selInfo = null; selKey = null; fillSel(); }); box.appendChild(x); }
 }
 // ---- the Book: wonders album, treasures, village overview ----
 let bookTab = "wonders", bookSig = "", selWonder = null, selTreasure = null;
@@ -265,7 +291,7 @@ function fillSettings(tab) {
     for (const k of M.GOODS) { const sh = shops.filter(b => M.TYPES[b.type].craft === k), rc = M.RECIPES[k], st = sh.length ? sh.map(b => M.TYPES[b.type].name + (b.idle ? " (resting)" : ppl.some(p => p.work === b.id) ? " (working)" : " (no worker)")).join(", ") : "no workshop yet"; sliderRow(box, M.GOOD_NAME[k], Math.round(R[k] || 0) + " in store · " + st + " · " + Object.entries(rc.in).map(([a, b]) => b + " " + M.GOOD_NAME[a].toLowerCase()).join(" + ") + " → " + Object.entries(rc.out).map(([a, b]) => b + " " + M.GOOD_NAME[a].toLowerCase()).join(""), auto ? Math.round(100 * M.prodTarget(W, T, k) / M.capT(W, T, k)) : (cfg.prod[k] ?? 50), auto, nv => set("prod", { ...cfg.prod, [k]: nv })); }
   }
   if (tab === "proj") {
-    const pj = cfg.proj || {}, order = (pj.order && pj.order.length ? pj.order : Object.keys(M.TYPES).filter(k => M.TYPES[k].mon)), off = pj.off || {};
+    const pj = cfg.proj || {}, mons = Object.keys(M.TYPES).filter(k => M.TYPES[k].mon), order = (pj.order || []).concat(mons.filter(k => !(pj.order || []).includes(k))), off = pj.off || {};
     para(box, "Great works. The village raises them by itself, in three stages, from what it can spare once the storeroom holds at least 35% cut stone and " + 16 + " people live there. Each stage waits for its planks, cut stone and coins.", "meta");
     order.forEach((k, i) => {
       const MT = M.TYPES[k], b = mine.find(q => q.type === k), locked = MT.unlock && !S.ms[MT.unlock], row = elx("div", "srow"), nm = elx("div", "nm");
@@ -361,6 +387,16 @@ function fillVillage() {
   const ul2 = el("ul", "vlist cols"); for (const [k, v] of Object.entries(cnt).sort((a, b) => b[1] - a[1])) { const li = el("li"); li.append(el("b", null, String(v)), document.createTextNode(" " + M.TYPES[k].name)); ul2.appendChild(li); } box.appendChild(ul2);
   const sites = S.b.filter(b => !b.done); if (sites.length) { h("Being built"); for (const b of sites.slice(0, 8)) para(box, M.TYPES[b.upTo || b.type].name + " · " + Math.round((b.prog || 0) * 100) + "% · " + (b.by === "mayor" ? "your order" : "their own idea"), "meta"); }
 }
+// ---- marks in the mist ----
+const sgEls = new Map(); let sgT = 0, sgList = [];
+function sightMarks(now) {
+  if (now - sgT > 1000) { sgT = now; sgList = OWNER && !catchup && W.S.phase === "settled" ? M.sightings(W) : []; const ids = new Set(sgList.map(q => q.id)); for (const [id, e] of sgEls) if (!ids.has(id)) { e.remove(); sgEls.delete(id); } }
+  const L0 = cv.offsetLeft, T0 = cv.offsetTop, w = cv.clientWidth, h = cv.clientHeight;
+  for (const q of sgList) {
+    let e = sgEls.get(q.id); if (!e) { e = elx("button", "sg" + (q.big ? " grand" : "")); e.appendChild(elx("i")); e.setAttribute("aria-label", (q.big ? "Something great" : "A glint") + ", " + q.d + " steps " + q.dir); e.addEventListener("click", ev => { ev.stopPropagation(); if (!buildType) pickSight(sgList.find(z => z.id === q.id) || q); }); $("labels").appendChild(e); sgEls.set(q.id, e); }
+    const [x, y] = G.screenOf(q.x, q.y), vis = x > -20 && y > 0 && x < w + 20 && y < h + 20; e.hidden = !vis; if (vis) { e.style.transform = "translate(" + Math.round(x + L0) + "px," + Math.round(y + T0) + "px)"; e.classList.toggle("on", !!(W.S.trek && W.S.trek.sg === q.id)); }
+  }
+}
 // ---- town name labels over the map ----
 const labelEls = new Map();
 function townLabels() {
@@ -381,6 +417,8 @@ function refreshSel() { selKey = null; }
 // ---------- camera & zoom ----------
 function centerOn(x, y) { view.cam.x = G.sx(x, y); view.cam.y = G.sy(x, y) - 10; }
 function setZoom(z) { view.zoom = z; G.resize(); }
+// zoom that keeps the place under the fingers where it is
+function zoomAt(d, cx, cy) { const r = cv.getBoundingClientRect(), ox = cx - r.left - r.width / 2, oy = cy - r.top - r.height / 2, k0 = G.artPerCss(); zoomStep(d); const k1 = G.artPerCss(); view.cam.x += ox * (k0 - k1); view.cam.y += oy * (k0 - k1); }
 function zoomStep(d) { let i = ZOOMS.findIndex(z => Math.abs(z - view.zoom) < .01); if (i < 0) i = ZOOMS.findIndex(z => z < view.zoom); i = Math.max(0, Math.min(ZOOMS.length - 1, i - d)); setZoom(ZOOMS[i]); }
 function fitWorld() {
   const b = G.exploredBounds(), s = G.cssSize(); if (b.x0 > b.x1) return;
@@ -396,7 +434,7 @@ cv.addEventListener("pointermove", e => {
   const p = ptrs.get(e.pointerId);
   if (p && down) { const k = G.artPerCss(), t = performance.now(), dt = Math.max(4, t - vel.t) / 1000, q = Math.min(1, dt * 18); vel.x += (-(e.clientX - p.x) * k / dt - vel.x) * q; vel.y += (-(e.clientY - p.y) * k / dt - vel.y) * q; vel.t = t; }
   if (!p) { if (e.pointerType === "mouse") { const w = G.toWorld(e.clientX, e.clientY); view.hover = { vx: w.vx, vy: w.vy }; showTip(G.hitAt(w.vx, w.vy), e.clientX, e.clientY); } return; }
-  if (pinch && ptrs.size === 2) { p.x = e.clientX; p.y = e.clientY; const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (d / pinch.d > 1.35) { zoomStep(1); pinch.d = d; } else if (d / pinch.d < .74) { zoomStep(-1); pinch.d = d; } return; }
+  if (pinch && ptrs.size === 2) { p.x = e.clientX; p.y = e.clientY; const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y); const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2; if (pinch.mx !== undefined) { const k = G.artPerCss(); view.cam.x -= (mx - pinch.mx) * k; view.cam.y -= (my - pinch.my) * k; } pinch.mx = mx; pinch.my = my; if (d / pinch.d > 1.25) { zoomAt(1, mx, my); pinch.d = d; } else if (d / pinch.d < .8) { zoomAt(-1, mx, my); pinch.d = d; } return; }
   if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) { down.moved = true; cv.classList.add("drag"); tip.hidden = true; mode = null; }
   if (down && down.moved) { const k = G.artPerCss(); view.cam.x -= (e.clientX - p.x) * k; view.cam.y -= (e.clientY - p.y) * k; }
   p.x = e.clientX; p.y = e.clientY;
@@ -404,7 +442,7 @@ cv.addEventListener("pointermove", e => {
 cv.addEventListener("pointerup", e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; cv.classList.remove("drag"); if (down && !down.moved) tap(e.clientX, e.clientY); else if (down && !calm && performance.now() - vel.t < 70 && Math.hypot(vel.x, vel.y) > 40) fling = { x: M.clamp(vel.x, -900, 900), y: M.clamp(vel.y, -900, 900) }; down = null; });
 cv.addEventListener("pointercancel", e => { ptrs.delete(e.pointerId); down = null; pinch = null; });
 cv.addEventListener("pointerleave", () => { view.hover = null; if (!ptrs.size) tip.hidden = true; });
-cv.addEventListener("wheel", e => { e.preventDefault(); zoomStep(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+cv.addEventListener("wheel", e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1 : -1, e.clientX, e.clientY); }, { passive: false });
 // no browser zoom, no double-tap zoom, no text selection: we are in a game
 for (const ev of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
 document.addEventListener("dblclick", e => e.preventDefault(), { passive: false });
@@ -420,6 +458,7 @@ function tap(cx, cy) {
   if (OWNER && buildType) { const sh = M.planShape(W, buildType, w.x, w.y, true), T = M.TYPES[buildType]; view.ghost = { kind: "build", type: buildType, x: sh.x ?? Math.round(w.x), y: sh.y ?? Math.round(w.y), a: sh.a || T.a, b: sh.b || T.b, ok: !sh.err, why: sh.err, tx: w.x, ty: w.y }; showPlace(true); return; }
   const info = G.hitAt(w.vx, w.vy); tip.hidden = true;
   if (info && info.b) { selId = info.b; selInfo = null; } else { selId = 0; selInfo = info; }
+  if (tray) { selId = 0; selInfo = null; tray = null; gridSig = ""; fillGrid(); }
   selKey = null; fillSel();
 }
 // minimap
@@ -429,30 +468,40 @@ $("settle").addEventListener("click", () => { const g = view.ghost; if (g && g.o
 $("placebtn").addEventListener("click", () => { const g = view.ghost; if (g && g.kind === "trek") { if (g.ok) doAct({ k: g.sea ? "sail" : "trek", x: g.x, y: g.y }); return; } if (g && g.ok) doAct({ k: "place", type: g.type, x: g.tx, y: g.ty }); });
 $("placecancel").addEventListener("click", () => { exploreMode = false; buildType = null; view.ghost = null; showPlace(false); gridSig = ""; });
 $("center").addEventListener("click", () => { const c = M.camp(W); if (c) centerOn(c.x + 1.5, c.y + 1.5); else centerOn(W.S.wagon.x, W.S.wagon.y); if (view.zoom < 2) setZoom(3); });
-const sheet = id => { for (const s of ["logsheet", "menusheet", "booksheet", "wmapsheet"]) $(s).hidden = s !== id || !$(s).hidden; };
+const sheet = id => { queueMicrotask(() => document.body.classList.toggle("menu-open", !$("menusheet").hidden)); gridSig = ""; for (const s of ["logsheet", "menusheet", "booksheet", "wmapsheet"]) $(s).hidden = s !== id || !$(s).hidden; };
 const openBook = tab => { if (!$("booksheet").hidden && bookTab === tab) { $("booksheet").hidden = true; return; } sheet("booksheet"); $("booksheet").hidden = false; bookTab = tab; bookSig = ""; vilSig = ""; fillBook(); };
 $("vilbtn").addEventListener("click", () => openBook("village")); $("resbar").addEventListener("click", () => openBook("village")); $("bookbtn").addEventListener("click", () => openBook("wonders"));
 { const v = SND.getVol(), a = $("vsfx"), b = $("vmus"); a.value = Math.round(v.sfx * 100); b.value = Math.round(v.music * 100); a.addEventListener("input", () => { SND.initSound(); SND.setVol("sfx", a.value / 100); }); b.addEventListener("change", () => SND.setVol("music", b.value / 100)); b.addEventListener("input", () => SND.setVol("music", b.value / 100)); }
 $("btabs").addEventListener("click", e => { const b = e.target.closest("button[data-tab]"); if (b) { bookTab = b.dataset.tab; bookSig = ""; vilSig = ""; fillBook(); } });
 $("logbtn").addEventListener("click", () => { sheet("logsheet"); renderLog(true); });
 $("menubtn").addEventListener("click", () => sheet("menusheet"));
-for (const b of document.querySelectorAll("[data-close]")) b.addEventListener("click", () => $(b.dataset.close).hidden = true);
+for (const b of document.querySelectorAll("[data-close]")) b.addEventListener("click", () => { $(b.dataset.close).hidden = true; document.body.classList.remove("menu-open"); gridSig = ""; });
 const canFS = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
 // ---- interface size: phones get a narrower layout viewport (everything scales, layout adapts),
 // desktop browsers ignore that, so there the page is zoomed. The map keeps its own zoom.
 const UI_SIZES = [.9, 1, 1.15, 1.3, 1.5];
-let uiScale = 1.3; try { const v = parseFloat(localStorage.getItem("uoe2-ui")); if (v >= .8 && v <= 1.6) uiScale = v; } catch (e) { }
+const UIKEY = matchMedia("(pointer:coarse)").matches ? "uoe2-ui3" : "uoe2-ui"; // phones start at 100% again: the old 130% left no room for the map
+let uiScale = UIKEY === "uoe2-ui3" ? 1 : 1.3; try { const v = parseFloat(localStorage.getItem(UIKEY)); if (v >= .8 && v <= 1.6) uiScale = v; } catch (e) { }
 const touchDev = matchMedia("(pointer:coarse)").matches;
 function applyUI() {
   if (touchDev) {
     const sw = Math.min(screen.width, screen.height), sh = Math.max(screen.width, screen.height), land = innerWidth > innerHeight, w = Math.round((land ? sh : sw) / uiScale);
-    $("vpmeta").setAttribute("content", "width=" + w + ",initial-scale=" + uiScale + ",minimum-scale=" + uiScale + ",maximum-scale=" + uiScale + ",user-scalable=no,viewport-fit=cover");
+    $("vpmeta").setAttribute("content", "width=" + (uiScale === 1 ? "device-width" : w) + ",initial-scale=" + uiScale + ",minimum-scale=" + uiScale + ",maximum-scale=" + uiScale + ",user-scalable=no,viewport-fit=cover");
     view.ui = uiScale;
   } else { document.documentElement.style.zoom = uiScale === 1 ? "" : String(uiScale); view.ui = uiScale; }
   const box = $("uisz"); box.textContent = "";
-  for (const v of UI_SIZES) { const b = document.createElement("button"); b.className = "btn" + (Math.abs(v - uiScale) < .01 ? " on" : ""); b.textContent = Math.round(v * 100) + "%"; b.addEventListener("click", () => { uiScale = v; try { localStorage.setItem("uoe2-ui", String(v)); } catch (e) { } applyUI(); }); box.appendChild(b); }
-  requestAnimationFrame(() => G.resize()); setTimeout(() => G.resize(), 300);
+  for (const v of UI_SIZES) { const b = document.createElement("button"); b.className = "btn" + (Math.abs(v - uiScale) < .01 ? " on" : ""); b.textContent = Math.round(v * 100) + "%"; b.addEventListener("click", () => { uiScale = v; try { localStorage.setItem(UIKEY, String(v)); } catch (e) { } applyUI(); }); box.appendChild(b); }
+  layout(); requestAnimationFrame(() => G.resize()); setTimeout(() => { layout(); G.resize(); }, 300);
 }
+// phones: which layout, and the real height. As a home screen app, iPhone reports the page shorter than the screen by the status bar,
+// which left an empty strip at the bottom; there the height of the screen itself is used.
+function layout() {
+  const ph = innerWidth <= 720; if (ph !== document.body.classList.contains("ph")) { document.body.classList.toggle("ph", ph); tray = null; gridSig = ""; selKey = null; }
+  const sa = navigator.standalone === true, sh = innerHeight > innerWidth ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height), gap = sh / (touchDev ? uiScale : 1) - innerHeight;
+  document.documentElement.classList.toggle("sa", sa); $("stage").style.height = sa && gap > 1 && gap < 90 ? Math.round(innerHeight + gap) + "px" : "";
+}
+new ResizeObserver(() => document.documentElement.style.setProperty("--cmdh", document.querySelector(".cmd").offsetHeight + "px")).observe(document.querySelector(".cmd"));
+addEventListener("resize", () => layout());
 applyUI();
 // ---- graphics: Auto starts with full detail and steps down by itself if the far view is slow; the player can also pick a level
 const GFX_OPTS = [["auto", "Auto"], ["0", "Full"], ["1", "Simple"], ["2", "Very simple"]];
@@ -513,7 +562,7 @@ function beginCatchUp() {
   const S = W.S, goal = M.tickNow(S, Date.now() + (S.clockShift || 0)); let gap = goal - S.tick; if (gap <= 0) return false;
   if (gap > DAYT) { const cut = gap - DAYT; S.slept = (S.slept || 0) + cut; S.t0 += cut * 250; gap = DAYT; } // away for longer: the first days were quiet
   if (gap <= 1200) { M.advance(W, S.tick + gap); return false; }
-  catchup = { from: S.tick, to: S.tick + gap }; $("cu").hidden = false; return true;
+  catchup = { from: S.tick, to: S.tick + gap }; $("cu").hidden = false; document.body.classList.add("busybar"); return true;
 }
 function catchUp() {
   const S = W.S, c = catchup, t0 = performance.now(); view.fast = true;
@@ -545,7 +594,7 @@ function loop(now) {
     if (speed === 1) W.S.t0 = Date.now() - W.S.tick * 250 + (W.S.clockShift || 0); else W.S.clockShift = W.S.t0 + W.S.tick * 250 - Date.now();
   }
   for (const e of W.events) {
-    if (catchup && !["milestone", "wonder", "town", "born"].includes(e.k)) continue; // hours fly by: only the big news
+    if (catchup && !["milestone", "wonder", "town", "goal"].includes(e.k)) continue; // hours fly by: only the big news
     if (e.k === "milestone") { feed("🏆", e.title, e.txt); SND.sfx("milestone"); }
     else if (e.k === "born") feed("👶", e.p.name + " was born in " + e.town);
     else if (e.k === "grown") feed("🎓", e.p.name + " has grown up");
@@ -553,6 +602,8 @@ function loop(now) {
     else if (e.k === "built" && e.b && M.TYPES[e.b.type] && !["torch", "bench", "field"].includes(e.b.type)) feed("🔨", M.TYPES[e.b.upTo || e.b.type].name + " finished");
     else if (e.k === "wonder") { feed("🗿", "Wonder found: " + M.WONDERS[e.w.k].name); SND.sfx("wonder"); }
     else if (e.k === "treasure") { if (e.t.k === "scroll") { feed("📜", "Piece of an old scroll (" + e.scroll + "/3)"); SND.sfx("scroll"); } else { feed(M.TREASURES[e.t.k].e, (M.TREASURES[e.t.k].place ? "Hidden place: " : "Treasure: ") + M.TREASURES[e.t.k].name); SND.sfx("treasure"); } }
+    else if (e.k === "goal") { feed("🎯", e.t + " · " + e.rw); SND.sfx("milestone"); $("goal").classList.remove("done"); void $("goal").offsetWidth; $("goal").classList.add("done"); }
+    else if (e.k === "feast") { feed("🍻", "The feast begins"); SND.sfx("wonder"); }
     else if (e.k === "storm") feed("⛈️", "Storm at sea. The boat heads home");
     else if (e.k === "rumor") feed("🗣️", "Rumor: something far to the " + e.dir);
     else if (e.k === "trek") feed(e.what === "start" ? "🧭" : "🏠", e.what === "start" ? "Expedition set out " + e.dir : "Expedition is back" + (e.n ? " · " + e.n + " wonder" + (e.n > 1 ? "s" : "") : ""));
@@ -562,7 +613,7 @@ function loop(now) {
     else if (e.k === "coins" && view.zoom >= 2 && speed <= 20) G.addFloat(e.x, e.y, "+" + e.amt.toFixed(2) + " coins", "#f0c860");
   }
   if (mode === "follow") { const wg = W.S.wagon; view.cam.x += (G.sx(wg.x, wg.y) - view.cam.x) * .06; view.cam.y += (G.sy(wg.x, wg.y) - 10 - view.cam.y) * .06; if (W.S.phase === "settled") mode = null; }
-  G.frame(now, rdt); townLabels();
+  G.frame(now, rdt); townLabels(); sightMarks(now);
   uiAcc += rdt; if (uiAcc > .25) { uiAcc = 0; ui(); }
   envAcc += rdt; if (envAcc > 1) { envAcc = 0; soundEnv(); }
   mmAcc += rdt; if (mmAcc > (view.gfx ? 3 : 1)) { mmAcc = 0; G.minimap($("mm")); }

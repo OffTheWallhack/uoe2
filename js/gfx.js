@@ -177,6 +177,13 @@ function statueModel(season){
   box(1.3,.8,1.75,1.1,17,20,st(.7),st(.98),st(1.05)).forEach(q=>f.push(q));            // arm pointing
   const s=render(f,{x0:-.2,y0:-.2,x1:2.2,y1:2.2,zmax:30});s.wins=[];s.chim=null;return s;
 }
+// three bowls of water, one above the other
+function fountainModel(season){
+  const st=m=>(h,px,py)=>mul([176,174,168],m*(.9+ih(px,py)*.2)),ice=PAL[season].snow,wa=(h,px,py)=>ih(px,py*3)<.2?[226,240,246]:ice?[186,210,226]:[78,150,186],f=[];
+  const bowl=(r,z0,z1)=>box(1-r,1-r,1+r,1+r,z0,z1,st(.72),st(1),(h,px,py)=>Math.max(Math.abs(h.x-1),Math.abs(h.y-1))<r-.14?wa(h,px,py):st(1.12)(h,px,py)).forEach(q=>f.push(q));
+  bowl(1,0,5);box(.82,.82,1.18,1.18,5,13,st(.7),st(.95),st(1)).forEach(q=>f.push(q));bowl(.6,13,16);box(.88,.88,1.12,1.12,16,22,st(.7),st(.95),st(1)).forEach(q=>f.push(q));bowl(.34,22,25);
+  const s=render(f,{x0:-.1,y0:-.1,x1:2.1,y1:2.1,zmax:28});s.wins=[];s.chim=null;return s;
+}
 function houseModel(o,season){
   const a=o.a,b=o.b,H=o.H,rr=o.rr,ov=.14,wc=WALL[o.wall],rc=ROOF[o.roof],P=PAL[season],snow=P.snow;
   const rx=o.ridge==="x",span=rx?b/2:a/2,k=(rr+1.2)/(span+ov),ym=b/2,xm=a/2,barn=o.k==="barn";
@@ -346,6 +353,7 @@ const MODELS={
   bakery:{k:"hut",a:3,b:2,H:11,rr:8,ridge:"x",wall:"cream",roof:"red"},
   brewery:{k:"hut",a:3,b:2,H:11,rr:8,ridge:"x",wall:"wood",roof:"brown"},
   market:{k:"hut",a:3,b:2,H:4,rr:3,ridge:"x",wall:"wood",roof:"brown",nowin:true,nochim:true},
+  cathedral:{k:"hut",a:6,b:4,H:24,rr:18,ridge:"x",wall:"stone",roof:"slate",nochim:true},
   timber:{k:"hut",a:3,b:3,H:12,rr:10,ridge:"y",wall:"wood",roof:"brown"},
   stonehouse:{k:"hut",a:3,b:3,H:13,rr:10,ridge:"y",wall:"stone",roof:"slate"},
 };
@@ -356,6 +364,7 @@ export function buildingSprites(season){
   o.tower=spire({w:2,H:18,rr:9,wall:"wood",roof:"thatch",legs:1},season);o.skeps=skeps(season);o.sign=innSign(season);
   o.sapling=[spruce(.32,0,season),spruce(.5,1,season),oak(.4,1,season),oak(.62,2,season)];
   o.statue=statueModel(season);o.belfry=spire({w:2,H:34,rr:11,wall:"stone",roof:"slate",bell:1,sw:1},season);
+  o.fountain=fountainModel(season);o.cattower=spire({w:1.7,H:52,rr:22,wall:"stone",roof:"slate",bell:1,sw:1,cross:1},season);
   o.planks=plankStack();o.blocks=blockStack();o.barrels=barrels();o.awning=awning(season);
   o.well=wellModel(season);o.tent=tentModel(season);o.rack=rack(season);o.scarecrow=scarecrow(season);o.bench=bench(season);o.torch=torchPost(season);
   return o;
@@ -419,7 +428,7 @@ export function buildingShadows(season){
   const o={},sn=PAL[season].snow,bx=(a,b,z,x=0,y=0)=>[[x,y,z],[x+a,y,z],[x,y+b,z],[x+a,y+b,z]];
   for(const k in MODELS){const m=MODELS[k],t=m.H+m.rr,rg=m.ridge==="x"?[[0,m.b/2,t],[m.a,m.b/2,t]]:[[m.a/2,0,t],[m.a/2,m.b,t]];o[k]=shadowOf([...bx(m.a,m.b,m.H),...rg],sn)}
   o.mill=shadowOf([...bx(2.7,2.7,0,.15,.15),...bx(1.6,1.6,30,.7,.7),[1.5,1.5,42]],sn);
-  o.tower=shadowOf([...bx(2,2,22),[1,1,32]],sn);o.belfry=shadowOf([...bx(2,2,34),[1,1,45]],sn);o.belltower=shadowOf([...bx(1.3,1.3,30),[.65,.65,42]],sn);
+  o.tower=shadowOf([...bx(2,2,22),[1,1,32]],sn);o.belfry=shadowOf([...bx(2,2,34),[1,1,45]],sn);o.cattower=shadowOf([...bx(1.7,1.7,52),[.85,.85,74]],sn);o.fountain=shadowOf([...bx(2,2,5),...bx(.6,.6,25,.7,.7)],sn);o.belltower=shadowOf([...bx(1.3,1.3,30),[.65,.65,42]],sn);
   o.statue=shadowOf([...bx(2,2,4),...bx(.8,.8,27,.6,.6)],sn);o.tent=shadowOf([...bx(2.6,2.1,0),[0,1.05,13],[2.6,1.05,13]],sn);o.well=shadowOf(bx(1.4,1.4,16),sn);
   return o;
 }
