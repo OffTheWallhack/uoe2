@@ -60,3 +60,12 @@ so the browser can keep simulating between server saves without drifting.
 - **Heavy work goes in small steps:** heights (`warmHeights`), ground samples and baking stop when the time for this picture is over. Changes are gathered per chunk and painted only when visible (`flushDirty`). At most about 32 painted chunks are kept (`forgetFar`), because a phone closes the page when memory runs out.
 - **Still things** (trees, rocks, bushes, reeds) come from one sheet and one sorted list that is made twice a second (`stillThings`).
 - **Look:** building shadows (`shadowOf`), chimney smoke when it is cold or people cook, snow that lies on roofs, bare winter crowns, calmer flowers, water with foam and depth, cloud shadows moved by the browser (`#clouds`), a Christmas tree on every square from 1 December to 6 January (`xmasNow`).
+
+## Phone interface, mist, goals (24 December 2026)
+
+- **Phones (up to 720 px wide):** the map fills the screen. Thin strip on top, a dock below (Build, Explore, Orders, Book, Map); `tray` in `js/app.js` says what is open above it. Nothing may cover the map all the time. Default interface size is 100%. As a home screen app on iPhone the page is reported too short, `layout()` corrects the height.
+- **Mist and sight** (`drawMist`, `mistOf`, `watchLand` in `js/render.js`): land seen now is bright, known land nobody watches is a little darker, and beyond the known land hills, water and woods can be made out up to about 25 tiles away. It is only a picture: `ch.fog` in the simulation still says what is explored.
+- **Sightings** (`sightings` in `js/sim.js`): unfound wonders, treasures and scroll pieces near the known land show as marks. `act {k:"sight", id}` sends explorers there; trips ordered by the Mayor take about 15 minutes. Explorers leave a camp, a cairn or a flag (`S.marks`).
+- **Goals** (`GOALS`, `goalCheck`): one next step at a time with a small reward (`S.gi`). An older world starts at the first goal it has not reached, without rewards for the earlier ones.
+- **Feast** (`holdFeast`): turns surplus food and ale into an hour of faster walking and more newcomers, at most every four hours.
+- **Great works:** Great Fountain (more children) and Cathedral (more newcomers) follow after the Bell Tower.

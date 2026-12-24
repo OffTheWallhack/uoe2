@@ -173,28 +173,70 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;font:in
 .modal .card2{max-width:440px;width:100%;padding:16px 18px;max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
 .modal h2{font:700 20px var(--display);color:var(--gold);text-shadow:0 2px 0 #000;margin:0 0 10px}
 .modal ul{margin:0 0 14px;padding-left:18px}.modal li{margin:3px 0}
-/* phones */
+/* goal: the next step, always one tap away */
+.goal{position:absolute;left:max(8px,env(safe-area-inset-left));bottom:calc(var(--cmd) + env(safe-area-inset-bottom) + 10px);z-index:3;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 7px;min-height:38px;max-width:min(330px,calc(100% - 120px));cursor:pointer;text-align:left;color:var(--ink);border-radius:2px}
+.goal>span{min-width:0;flex:1}.goal b{display:block;font:600 12.5px/1.25 var(--body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.goal .gt{display:block;height:4px;margin-top:4px;background:#120b05;overflow:hidden}.goal .gt i{display:block;height:100%;background:var(--gold);transform-origin:left;transition:transform .3s ease-out}
+.goal em{flex:none;font:13px var(--pix);color:var(--gold)}
+.goal.done{animation:gl .3s ease-out}@keyframes gl{from{transform:scale(1.06)}to{transform:none}}
+/* marks in the mist: tap one and send explorers there */
+.sg{position:absolute;left:0;top:0;width:44px;height:44px;margin:-34px 0 0 -22px;padding:0;background:none;border:0;cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center}
+.sg i{display:flex;align-items:center;justify-content:center;width:24px;height:24px;font:15px/1 var(--pix);font-style:normal;color:#fff;background:#3e5a78;border:2px solid #cfe2f2;box-shadow:0 0 0 2px rgba(10,16,26,.7);transform:rotate(45deg);animation:sgp 2.4s ease-in-out infinite}
+.sg i:before{content:"?";transform:rotate(-45deg)}.sg.grand i{width:28px;height:28px;background:#b07a1e;border-color:#ffe9a8}.sg.on i{background:#3f7a34;border-color:#d8f0c0}.sg.on i:before{content:"!"}
+@keyframes sgp{50%{transform:rotate(45deg) scale(1.12)}}
+@media (prefers-reduced-motion:reduce){.sg i,.goal.done{animation:none}}
+/* lists in the tray: places to explore */
+.sgl{grid-column:1/-1;display:flex;flex-direction:column;gap:6px;width:100%}
+.sgr{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:6px 8px;background:#33241a;border:1px solid rgba(168,128,58,.6)}
+.sgr .q{flex:none;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font:17px var(--pix);background:#3e5a78;border:2px solid #cfe2f2;color:#fff}.sgr.grand .q{background:#b07a1e;border-color:#ffe9a8}
+.sgr div{flex:1;min-width:0;font-size:13px;line-height:1.25}.sgr div b{display:block}.sgr div small{color:var(--muted);font-size:12px}
+.sgr .btn{flex:none;min-height:40px;padding:4px 14px}
+.trayh{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;font:700 15px var(--display);color:var(--gold)}
+.dock{display:none}
+#rd-stats{display:none!important}body.menu-open #rd-stats{display:block!important;bottom:calc(var(--cmd) + env(safe-area-inset-bottom) + 8px)!important}
+html.sa,html.sa body{height:calc(100% + env(safe-area-inset-top))}html.sa #stage{position:absolute;bottom:auto}
+.sel{touch-action:pan-y}.bpane,.sheet{touch-action:pan-y}
+/* phones: the map fills the screen; a thin strip above, a dock below, everything else opens over the map and closes again */
 @media (max-width:720px){
-  :root{--top:58px;--cmd:178px}
-  .top{flex-wrap:wrap;align-content:center;row-gap:2px;column-gap:6px}
-  .res{order:1;width:100%;justify-content:space-between}
-  .r{padding:2px 5px 2px 2px;font-size:14px}.r small{display:none}
-  .mid{order:3;flex:1;text-align:left;font-size:11.5px}
-  .tb{order:4}.tb .btn{min-height:24px;padding:1px 8px;font-size:10.5px}
-  .cmd{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:56px 1fr;gap:6px}
-  .sel{grid-column:1 / -1;padding:5px 8px}
-  .sel h3{font-size:13.5px}.sel p{font-size:12px;margin:0}
-  .grid{grid-template-columns:repeat(auto-fill,46px);grid-auto-rows:46px;padding:3px;overflow-y:auto;overscroll-behavior:contain}
-  .cb{width:46px;height:46px}
-  #mm{width:150px;height:75px}
-  .banner{max-width:calc(100% - 70px);left:calc(50% - 22px)}
-  .vil{order:2;font-size:11px;min-height:22px;padding:1px 6px 1px 3px}
-  .kf{top:calc(var(--top) + env(safe-area-inset-top) + 6px);max-width:calc(100% - 60px)}
-  .kf li{font-size:11px}
-  .vstats{grid-template-columns:repeat(5,1fr)}.vs b{font-size:13px}
+  :root{--top:40px;--cmd:58px}
+  #cv,#clouds,#vig{bottom:0;height:auto}#cv{height:calc(100% - var(--top) - env(safe-area-inset-top))}
+  .top{gap:4px;padding-left:6px;padding-right:6px}
+  .res{flex:1;justify-content:space-between;gap:0;height:36px}
+  .r{padding:0 5px 0 0;font-size:13px;gap:3px;border:0;box-shadow:none}.r small{display:none}.r .pi{width:22px;height:22px}.r b{font-weight:400}
+  .mid{display:none}.tb{flex:none}.tb #logbtn{display:none}.tb .btn{width:36px;height:32px;min-height:0;padding:0;font-size:0}.tb .btn:after{content:"";width:16px;height:12px;background:linear-gradient(var(--ink),var(--ink)) 0 0/100% 2px,linear-gradient(var(--ink),var(--ink)) 0 5px/100% 2px,linear-gradient(var(--ink),var(--ink)) 0 10px/100% 2px;background-repeat:no-repeat}
+  .vil{position:absolute;left:8px;top:calc(100% + 8px);max-width:190px;min-height:38px;font-size:13px;padding:3px 10px 3px 5px}.vil .pi{width:22px;height:22px}.vil .dn{display:none}.vil #vtime{font:14px var(--pix);color:var(--gold)}
+  .goal{left:8px;bottom:calc(var(--cmd) + env(safe-area-inset-bottom)*.6 + 10px);max-width:calc(100% - 66px)}
+  .side{top:calc(var(--top) + env(safe-area-inset-top) + 8px);right:8px;gap:6px}
+  .side .zl,.side #zworld,.side #bookbtn{display:none}.side .btn{width:40px;height:40px}
+  .mmwrap{position:fixed;right:8px;top:calc(var(--top) + env(safe-area-inset-top) + 8px + 138px + 8px);width:92px;height:52px;padding:2px;border:2px solid var(--trim);background:rgba(20,14,10,.72)}
+  #mm{width:84px;height:42px}
+  .kf{top:calc(var(--top) + env(safe-area-inset-top) + 54px);max-width:calc(100% - 116px)}.kf li{font-size:12px;padding:3px 9px 3px 5px}.kf li:nth-child(n+4){display:none}
+  .cmd{display:block;height:auto;padding:0;background:none;border:0;box-shadow:none;pointer-events:none}.cmd>*{pointer-events:auto}
+  .sel{margin:0 8px 8px;padding:10px 44px 10px 12px;max-height:30vh;background:linear-gradient(180deg,#4a3420,#2c1e10);border:2px solid var(--trim);position:relative}
+  .sel h3{font-size:15px}.sel p{font-size:13px;margin:0 0 4px}.sel .row .btn{min-height:40px;padding:4px 12px;font-size:12px}
+  .sel .sx{position:absolute;right:4px;top:4px;width:36px;height:36px;min-height:0;padding:0;background:none;border:0;box-shadow:none}
+  body.ph .sel.idle,body.ph .grid.closed{display:none}
+  body.ph.tray .goal,body.ph.picked .goal,body.ph.busybar .goal{display:none}body.ph.tray .side,body.ph.tray .mmwrap{display:none}
+  .grid{margin:0;padding:10px 10px 12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));grid-auto-rows:auto;gap:8px;max-height:46vh;overflow-y:auto;touch-action:pan-y;background:linear-gradient(180deg,#4a3420,#2c1e10);border:0;border-top:2px solid var(--trim);border-radius:0;box-shadow:0 -6px 16px rgba(0,0,0,.45);animation:tray .2s ease-out}
+  @keyframes tray{from{transform:translateY(14px);opacity:.4}to{transform:none;opacity:1}}
+  .cb{width:auto;height:72px;gap:4px}.cb span{font-size:11px}.cb canvas{width:44px;height:44px}.cb .pi:not(.lk){width:36px;height:36px}.cb .st{font-size:9px;padding:2px 3px}.cb .mt{height:3px}
+  .glab{display:none}
+  .dock{display:grid;grid-template-columns:repeat(5,1fr);height:calc(58px + env(safe-area-inset-bottom)*.6);padding:0 4px calc(env(safe-area-inset-bottom)*.6);background:repeating-linear-gradient(0deg,rgba(0,0,0,.05) 0 2px,transparent 2px 6px),linear-gradient(180deg,#4e3a24,#2c1e10);border-top:2px solid var(--trim)}
+  .dock button{background:none;border:0;padding:3px 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:600 11.5px/1 var(--body);color:var(--muted);cursor:pointer;position:relative;min-height:48px}
+  .dock button .pi{width:28px;height:28px}.dock button.on{color:var(--gold);background:rgba(240,200,96,.13)}.dock button:active{background:rgba(240,200,96,.22)}
+  .dock button u{position:absolute;top:3px;left:calc(50% + 9px);min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#c84a36;color:#fff;font:700 11px/17px var(--body);text-decoration:none}
+  .big{bottom:calc(var(--cmdh,58px) + 12px)}.cu{bottom:calc(var(--cmd) + env(safe-area-inset-bottom)*.6 + 8px)}.cu .curow{font-size:13px}
+  .busyact{bottom:calc(var(--cmdh,58px) + 66px)}
+  .banner{top:calc(var(--top) + env(safe-area-inset-top) + 54px);left:50%;max-width:calc(100% - 116px);width:max-content;padding:6px 12px}.banner span{font-size:14px}
+  .sheet{left:8px;right:8px;width:auto;max-height:calc(100% - var(--top) - var(--cmd) - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+  .sheet.book{left:0;right:0;top:calc(var(--top) + env(safe-area-inset-top));bottom:calc(58px + env(safe-area-inset-bottom)*.6);transform:none;width:auto;max-height:none;padding:52px 6px 6px;border-width:0}
+  .sheet.book .x{top:7px;right:6px;width:38px;height:38px}
+  .btabs{left:6px;right:50px;top:6px;flex-direction:row;gap:4px;overflow-x:auto;touch-action:pan-x;scrollbar-width:none}.btabs button{flex:1 0 34px;height:40px;width:auto}
+  .bpane{max-height:none;height:100%}.vstats{grid-template-columns:repeat(5,1fr)}.vs b{font-size:13px}.vs small{font-size:10px}
+  .sheet.wmap{left:0;right:0;top:calc(var(--top) + env(safe-area-inset-top));bottom:calc(58px + env(safe-area-inset-bottom)*.6);transform:none;width:auto;max-height:none}.sheet.wmap canvas{max-height:none}
+  .sheet .x{width:38px;height:38px}
 }
-@media (max-width:720px) and (max-height:560px){:root{--cmd:120px}}
-@media (max-width:380px){#mm{width:112px;height:56px}.mmwrap{padding:2px}.glab{font-size:9px}}
+@media (max-width:360px){.r{font-size:12px}.r .pi{width:18px;height:18px}}
 @media (min-width:721px) and (max-width:1100px){.grid{grid-template-columns:repeat(6,48px)}}
 </style>
 </head>
@@ -213,12 +255,13 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;font:in
       <div class="r" title="Storage per resource (per settlement)"><img class="pi" data-ic="store" alt=""><b id="cap">0</b><small>Storage</small></div>
       <div class="r" id="coinr" title="Coins in all treasuries" hidden><img class="pi" data-ic="coin" alt=""><b id="rcoin">0</b><small>Coins</small></div>
     </button>
-    <button class="btn vil" id="vilbtn" aria-label="Village overview"><img class="pi" data-ic="pop" alt=""><span id="vname">Village</span><span class="dn">▾</span></button>
+    <button class="btn vil" id="vilbtn" aria-label="Village overview"><img class="pi" data-ic="pop" alt=""><span id="vname">Village</span><span id="vtime"></span><span class="dn">▾</span></button>
     <div class="mid"><span id="hud"></span><span class="net" id="net" hidden>…</span></div>
     <div class="tb"><button class="btn" id="logbtn">Chronicle</button><button class="btn" id="menubtn">Menu</button></div>
   </header>
   <div class="side"><button class="btn" id="zin" aria-label="Zoom in"><img class="pi" data-ic="plus" alt=""></button><span class="zl" id="zl"></span><button class="btn" id="zout" aria-label="Zoom out"><img class="pi" data-ic="minus" alt=""></button><button class="btn" id="zworld" aria-label="Whole world" title="Whole world"><img class="pi" data-ic="globe" alt=""></button><button class="btn" id="bookbtn" aria-label="The Book" title="The Book"><img class="pi" data-ic="book" alt=""></button><button class="btn" id="center" aria-label="Back to the village" title="Back to the village"><img class="pi" data-ic="home" alt=""></button></div>
   <div class="banner" id="banner" hidden></div>
+  <button class="goal carved" id="goal" hidden aria-label="Next goal"><img class="pi" data-ic="flag" alt=""><span><b id="gtxt"></b><span class="gt"><i id="gbar"></i></span></span><em id="gnum"></em></button>
   <ul class="kf" id="kf" aria-live="polite"></ul>
   <div class="labels" id="labels" hidden></div>
   <div class="big" id="settlebar" hidden><button class="btn gold" id="settle">Settle here</button></div>
@@ -227,6 +270,7 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;font:in
     <section class="well sel" id="sel" aria-live="polite"></section>
     <section class="well grid" id="grid" aria-label="Commands"></section>
     <section class="well mmwrap"><canvas id="mm" width="128" height="64" aria-label="Minimap. Tap to move the view."></canvas></section>
+    <nav class="dock" id="dock" aria-label="Main menu"><button data-d="build"><img class="pi" data-ic="build" alt="">Build</button><button data-d="explore"><img class="pi" data-ic="spy" alt="">Explore<u id="sgn" hidden></u></button><button data-d="orders"><img class="pi" data-ic="horn" alt="">Orders</button><button data-d="book"><img class="pi" data-ic="book" alt="">Book</button><button data-d="map"><img class="pi" data-ic="globe" alt="">Map</button></nav>
   </footer>
   <section class="sheet carved" id="logsheet" hidden><h2>Chronicle</h2><button class="btn x" data-close="logsheet" aria-label="Close"><img class="pi" data-ic="x" alt=""></button><ul class="feed" id="feed"></ul></section>
   <section class="sheet book" id="booksheet" hidden aria-label="The Book">
@@ -242,7 +286,7 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;font:in
     <div class="bpane" id="pane-proj" hidden><div class="spread one"><div class="page"><h3>Projects</h3><div id="projbody"></div></div></div></div>
   </section>
   <section class="sheet carved wmap" id="wmapsheet" hidden><h2>World map</h2><button class="btn x" data-close="wmapsheet" aria-label="Close"><img class="pi" data-ic="x" alt=""></button><canvas id="wmapc" aria-label="World map. Tap a place to go there."></canvas><div style="margin:6px 0 0"><button class="btn" id="wmprev">Preview the whole world</button></div><p class="meta" id="wmapinfo"></p></section>
-  <section class="sheet carved" id="menusheet" hidden><h2>Menu</h2><button class="btn x" data-close="menusheet" aria-label="Close"><img class="pi" data-ic="x" alt=""></button>
+  <section class="sheet carved" id="menusheet" hidden><h2>Menu</h2><div class="row" style="margin:0 0 8px"><button class="btn" id="logbtn2">Chronicle</button></div><button class="btn x" data-close="menusheet" aria-label="Close"><img class="pi" data-ic="x" alt=""></button>
     <div class="row" style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn" id="fsbtn"><img class="pi" data-ic="full" alt="">Full screen</button></div>
     <h4>Sound</h4>
     <label>Sounds (very soft) <input type="range" id="vsfx" min="0" max="100" step="5"></label>

@@ -240,7 +240,7 @@ function bakeSome(ch, until) {
     if (!ch.gc) { ch.gc = document.createElement("canvas"); ch.gc.width = CW; ch.gc.height = Hh; }
     const ctx = ch.gc.getContext("2d"); ctx.putImageData(j.img, 0, 0); ch.waterPx = j.wp; ch.bakedSeason = season; ch.ovG = (ch.ovG || 0) + 1;
     details(ch, ctx, P);
-    paintFog(ch, 0, 0, CW, Hh);
+    
     ch.job = null; return true;
   }
   ch.job = null; return true;
@@ -256,7 +256,7 @@ function quickSome(ch, until) {
     const py = j.py++;
     for (let px = 0; px < j.w; px++) {
       const gx = X0 + px * 4 + 2, gy = Y0 + py * 4 + 2, r = rayHit(gx, gy, tmax);
-      if (Math.floor(r.x / C) !== ch.cx || Math.floor(r.y / C) !== ch.cy || M.hidden(W, r.x, r.y)) continue;
+      if (Math.floor(r.x / C) !== ch.cx || Math.floor(r.y / C) !== ch.cy) continue;
       const c = pix(ch, gx, gy, P, r.x, r.y, r.face, Math.min(255, Math.round(r.z))), o = (py * j.w + px) * 4; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
     }
     if (performance.now() > until) return false;
@@ -277,37 +277,81 @@ function details(ch, ctx, P) {
     else if (r < .05 && !P.snow) { ctx.fillStyle = "#e8dcc4"; ctx.fillRect(px, py - 1, 1, 2); ctx.fillStyle = "#c04a30"; ctx.fillRect(px - 1, py - 2, 3, 1); }
   }
 }
-function fogT(tx, ty) { const ch = W.chunks.get(M.ckey(Math.floor(tx / C), Math.floor(ty / C))); if (!ch) return 1; return ch.fog[(ty - ch.y0) * C + (tx - ch.x0)]; }
-const FOGG = new Uint8Array((C + 4) * (C + 4));
-function paintFog(ch, pxa, pya, pxb, pyb) {
-  if (!ch.hf) return;
-  if (!ch.fc) { if (!ch.fog.some(v => v)) { ch.fogClear = true; return; } ch.fc = document.createElement("canvas"); ch.fc.width = CW; ch.fc.height = CH + ch.hm; }
-  const Hh = CH + ch.hm, [X0, Y0] = chunkOrigin(ch); pxa = Math.max(0, pxa); pya = Math.max(0, pya); pxb = Math.min(CW, pxb); pyb = Math.min(Hh, pyb);
-  const w = pxb - pxa, h = pyb - pya; if (w <= 0 || h <= 0) return;
-  const ctx = ch.fc.getContext("2d"), img = ctx.createImageData(w, h), d = img.data;
-  // the chunk's fog with one row of its neighbours around it, in a plain grid (this runs for every pixel of the chunk)
-  const N = C + 4, fg = FOGG; for (let b = 0; b < N; b++) for (let a = 0; a < N; a++) { const i = a - 2, j = b - 2; fg[b * N + a] = i >= 0 && j >= 0 && i < C && j < C ? ch.fog[j * C + i] : fogT(ch.x0 + i, ch.y0 + j); }
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    const q = (pya + j) * CW + pxa + i; if (!ch.hf[q]) continue;
-    const pos = ch.hp[q], fx = ((pos & 255) + .5) / 8 + 1.5, fy = ((pos >> 8) + .5) / 8 + 1.5, ix = Math.floor(fx), iy = Math.floor(fy), o0 = iy * N + ix, f00 = fg[o0], f10 = fg[o0 + 1], f01 = fg[o0 + N], f11 = fg[o0 + N + 1], sum = f00 + f10 + f01 + f11;
-    if (sum === 0) continue; const gx = X0 + pxa + i, gy = Y0 + pya + j; let f = 1;
-    if (sum < 4) { const tx = fx - ix, ty = fy - iy; f = (f00 * (1 - tx) + f10 * tx) * (1 - ty) + (f01 * (1 - tx) + f11 * tx) * ty + (M.ih(gx * 3, gy * 7) - .5) * .35; if (f < .55) continue; }
-    const po = (((gy & 127) * FP) + (gx & 127)) * 3, o = (j * w + i) * 4, e = f < .68 ? 18 : 0;
-    d[o] = fogPat[po] + e; d[o + 1] = fogPat[po + 1] + e; d[o + 2] = fogPat[po + 2] + e; d[o + 3] = 255;
-  }
-  ctx.clearRect(pxa, pya, w, h); ctx.putImageData(img, pxa, pya); ch.ovG = (ch.ovG || 0) + 1;
-  if (!ch.fog.some(v => v)) {
-    let n = true; for (let j = -1; j <= 1 && n; j++) for (let i = -1; i <= 1; i++) { const q = W.chunks.get(M.ckey(ch.cx + i, ch.cy + j)); if (!q || q.fog.some(v => v)) { n = false; break; } }
-    if (n) { ch.fc = null; ch.fogClear = true; }
-  }
-}
 function worldRectPx(x0, y0, x1, y1) { const hm = Math.max(hR(x0, y0), hR(x1, y1), hR(x0, y1), hR(x1, y0), hR((x0 + x1) / 2, (y0 + y1) / 2)) + 4; return [Math.floor(sx(x0, y1)) - 2, Math.floor(sy(x0, y0) - hm) - 2, Math.ceil(sx(x1, y0)) + 2, Math.ceil(sy(x1, y1)) + 2]; }
-function repaintWorldRect(x0, y0, x1, y1, fogToo) {
+function repaintWorldRect(x0, y0, x1, y1) {
   const [ga, gb, gc, gd] = worldRectPx(x0, y0, x1, y1);
   for (let cy = Math.floor(y0 / C); cy <= Math.floor(y1 / C); cy++) for (let cx = Math.floor(x0 / C); cx <= Math.floor(x1 / C); cx++) {
     const ch = W.chunks.get(M.ckey(cx, cy)); if (!ch || !ch.gc) continue; const [X0, Y0] = chunkOrigin(ch);
-    paintRect(ch, ga - X0, gb - Y0, gc - X0, gd - Y0); if (fogToo) paintFog(ch, ga - X0, gb - Y0, gc - X0, gd - Y0);
+    paintRect(ch, ga - X0, gb - Y0, gc - X0, gd - Y0);
   }
+}
+// ---------- mist and sight ----------
+// Three kinds of land: seen right now (people and houses near by) in full colour; known but not watched at the moment, a little darker;
+// and unknown. The edge of the unknown is thin enough to make out hills, water and woods up to about MIST tiles away, then it closes.
+// It is one small picture for the whole screen (a cell is about 4 x 4 pixels), stretched softly over the map.
+const MIST = 25, DF = C + 2 * MIST + 2; let fogRev = 0;
+const dfT = new Uint8Array(DF * DF);
+function mistOf(ch) { // distance of every tile of the chunk to the nearest known tile (0 = known, up to MIST)
+  let sig = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const q = W.chunks.get(M.ckey(ch.cx + i, ch.cy + j)); if (q) sig += (q.fogV || 0) + 1; }
+  if (ch.md && ch.mdS === sig) return ch.md;
+  const N = DF, o = MIST + 1, a = dfT, near = {}; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) near[(j + 1) * 3 + i + 1] = W.chunks.get(M.ckey(ch.cx + i, ch.cy + j));
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = x - o, j = y - o, ci = i < 0 ? 0 : i >= C ? 2 : 1, cj = j < 0 ? 0 : j >= C ? 2 : 1, q = near[cj * 3 + ci]; a[y * N + x] = q && !q.fog[(j - (cj - 1) * C) * C + i - (ci - 1) * C] ? 0 : 250; }
+  for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) { const k = y * N + x; a[k] = Math.min(a[k], a[k - 1] + 5, a[k - N] + 5, a[k - N - 1] + 7, a[k - N + 1] + 7); } // fifths of a tile
+  for (let y = N - 2; y > 0; y--) for (let x = N - 2; x > 0; x--) { const k = y * N + x; a[k] = Math.min(a[k], a[k + 1] + 5, a[k + N] + 5, a[k + N + 1] + 7, a[k + N - 1] + 7); }
+  const d = new Uint8Array(C * C); let mn = 250, mx = 0; for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) { const v = a[(j + o) * N + i + o]; d[j * C + i] = v; if (v < mn) mn = v; if (v > mx) mx = v; }
+  ch.mdS = sig; return ch.md = { d, far: mn >= MIST * 5, clear: mx === 0 };
+}
+export function mistAt(x, y) { const ch = W.chunks.get(M.ckey(Math.floor(x / C), Math.floor(y / C))); return ch ? mistOf(ch).d[(Math.floor(y) - ch.y0) * C + Math.floor(x) - ch.x0] / 5 : 99; }
+// what is being watched right now: soft circles around people, houses and boats, easing in and out as they move
+let seenAt = -9, seenRev = 0;
+function watchLand() {
+  if (T - seenAt < .4 && T >= seenAt) return; const first = seenAt < 0; seenAt = T; seenRev++;
+  const S = W.S, tg = new Map(), spot = (x, y, r) => { // r: full sight, fading over the next 4 tiles
+    const R2 = r + 4; for (let ty = Math.floor(y - R2); ty <= y + R2; ty++) for (let tx = Math.floor(x - R2); tx <= x + R2; tx++) {
+      const d = Math.hypot(tx + .5 - x, ty + .5 - y), v = d <= r ? 255 : d >= R2 ? 0 : 255 * (1 - (d - r) / 4) | 0; if (!v) continue;
+      const cx = Math.floor(tx / C), cy = Math.floor(ty / C), k = cx * 65536 + cy; let a = tg.get(k); if (!a) tg.set(k, a = new Uint8Array(C * C)); const o = (ty - cy * C) * C + tx - cx * C; if (a[o] < v) a[o] = v;
+    } };
+  for (const p of S.people) if (!p.asleep && !p.inside) spot(p.x, p.y, p.trek ? 12 : 7); for (const bt of S.boats) spot(bt.x, bt.y, 12); if (S.phase !== "settled") spot(S.wagon.x, S.wagon.y, 12);
+  const sig = S.b.length + ":" + S.b.reduce((n, b) => n + (b.done ? 1 : 0), 0) + ":" + S.seed;
+  if (sig !== houseSig) { houseSig = sig; const keep = new Map(tg); tg.clear(); for (const b of S.b) if (b.done && b.type !== "bridge") spot(b.x + b.a / 2, b.y + b.b / 2, b.type === "tower" || b.type === "cathedral" ? 24 : 9); houseMap = new Map(tg); tg.clear(); for (const [k, a] of keep) tg.set(k, a); }
+  for (const ch of W.chunks.values()) {
+    const k = ch.cx * 65536 + ch.cy, a = tg.get(k), h = houseMap.get(k); if (!a && !h && !ch.sn) continue; if (!ch.sn) ch.sn = new Uint8Array(C * C); const s = ch.sn; let any = 0;
+    for (let i = 0; i < s.length; i++) { const w = Math.max(a ? a[i] : 0, h ? h[i] : 0); let v = s[i]; if (first || view.fast) v = w; else if (v < w) v = Math.min(w, v + 70); else if (v > w) v = Math.max(w, v - 22); s[i] = v; any |= v; } if (!any) ch.sn = null;
+  }
+}
+let houseSig = "", houseMap = new Map(), mist = null;
+function drawMist(VWa, VHa, hour) {
+  watchLand(); const Z = view.zoom, cell = Z >= 2 ? 4 : Z >= 1 ? 6 : 6 / Z, mg = cell * 12, m0 = mist;
+  if (!m0 || m0.W !== W || m0.cell !== cell || m0.VWa !== VWa || m0.VHa !== VHa || vx0 < m0.x || vy0 < m0.y || vx0 + VWa > m0.x + m0.w * cell || vy0 + VHa > m0.y + m0.h * cell || ((m0.f !== fogRev || m0.s !== seenRev) && T - m0.t > (view.fast ? 1 : .38))) {
+    const cvM = m0 ? m0.cv : document.createElement("canvas"), w = Math.ceil((VWa + 2 * mg) / cell), h = Math.ceil((VHa + 2 * mg) / cell), x0 = Math.floor((vx0 - mg) / cell) * cell, y0 = Math.floor((vy0 - mg) / cell) * cell;
+    if (cvM.width !== w || cvM.height !== h) { cvM.width = w; cvM.height = h; } const c = cvM.getContext("2d"), img = c.createImageData(w, h), d = img.data; let lk = NaN, ch = null, md = null, hot = false;
+    const get = (tx, ty) => { const cx = Math.floor(tx / C), cy = Math.floor(ty / C), k = cx * 65536 + cy; if (k !== lk) { lk = k; ch = W.chunks.get(cx + "," + cy); md = ch ? mistOf(ch).d : null; hot = ch ? HC.has(cx + "," + cy) : false; } return ch ? (ty - cy * C) * C + tx - cx * C : -1; };
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const gx = x0 + (i + .5) * cell, gy = y0 + (j + .5) * cell, a = gx / 8, b = gy / 4; let x = (a + b) / 2, y = (b - a) / 2;
+      get(Math.floor(x), Math.floor(y)); if (hot) { let t = hR(x, y) / 8; for (let q = 0; q < 2; q++) { get(Math.floor(x + t), Math.floor(y + t)); if (!hot) break; t = hR(x + t, y + t) / 8; } x += t; y += t; } // the land is not flat: follow the hill under this cell
+      const o = (j * w + i) * 4, fx = x - .5, fy = y - .5, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy; let D = 0, Sn = 0;
+      for (let q = 0; q < 4; q++) { const wq = (q & 1 ? tx : 1 - tx) * (q & 2 ? ty : 1 - ty); if (wq < .001) continue; const n = get(ix + (q & 1), iy + (q >> 1)); D += wq * (n < 0 ? 200 : md[n]); if (ch && ch.sn) Sn += wq * ch.sn[n]; }
+      D /= 5; const wob = M.vn(x + 900, y - 300, 7) * .6 + M.vn(x - 200, y + 700, 2.6) * .4;
+      if (D <= .01) { const al = (1 - Sn / 255) * 54; if (al > 1) { d[o] = 20; d[o + 1] = 26; d[o + 2] = 46; d[o + 3] = al; } continue; }
+      const e = D + (wob - .5) * Math.min(7, D * 1.6), v = e < 3 ? M.clamp(e / 3, 0, 1) * .5 : e < 10 ? .5 + (e - 3) * .012 : M.clamp(.584 + (e - 10) * .032, 0, 1), cl = M.clamp((wob - .3) * 1.6, 0, 1), base = 1 - Sn / 255, k2 = Math.max(v, base * .21 * (1 - Math.min(1, D / 3)));
+      d[o] = 26 + cl * 26; d[o + 1] = 34 + cl * 28; d[o + 2] = 48 + cl * 32; d[o + 3] = k2 * 255;
+    }
+    c.putImageData(img, 0, 0); mist = { W, cv: cvM, cell, VWa, VHa, x: x0, y: y0, w, h, f: fogRev, s: seenRev, t: T };
+  }
+  const m = mist, sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "low"; ctx.drawImage(m.cv, m.x - vx0, m.y - vy0, m.w * m.cell, m.h * m.cell); ctx.imageSmoothingEnabled = sm;
+}
+// woods behind the edge of the known land: only their shapes under the mist
+function drawMistTrees(vis, VWa, VHa) {
+  for (const ch of vis) {
+    const md = mistOf(ch); if (md.clear || md.far) continue; const dd = md.d;
+    for (const t of ch.trees) { if (t.gone || t.felled) continue; const n = dd[(Math.floor(t.y) - ch.y0) * C + Math.floor(t.x) - ch.x0]; if (!n || n > 95) continue; if (t._x === undefined) { t._x = sx(t.x, t.y); t._y = gyH(t.x, t.y); } const x = t._x - vx0, y = t._y - vy0; if (x < -24 || x > VWa + 24 || y < -8 || y > VHa + 50) continue; const s = treeSprite(t); blit(s, x - s.ax, y - s.ay); }
+  }
+}
+// what explorers left behind at their camps
+function drawMark(x, y, m, hour) {
+  if (m.k === "camp") { const s = SP.pit; ctx.drawImage(s.canvas, x - s.ax, y - s.ay); px(ctx, x - 3, y - 1, 6, 1, "#3a2a20"); px(ctx, x + 8, y - 1, 7, 2, "#7a5434"); px(ctx, x + 8, y - 2, 7, 1, "#a07848"); px(ctx, x - 14, y, 6, 2, "#7a5434"); px(ctx, x - 14, y - 1, 6, 1, "#a07848"); }
+  else if (m.k === "cairn") { px(ctx, x - 4, y, 9, 1, "#000", .25); px(ctx, x - 4, y - 3, 8, 3, "#8a8880"); px(ctx, x - 3, y - 6, 6, 3, "#a4a29a"); px(ctx, x - 2, y - 8, 4, 2, "#8a8880"); px(ctx, x - 1, y - 10, 2, 2, "#bcbab2"); px(ctx, x - 4, y - 1, 8, 1, "#64625c"); }
+  else { px(ctx, x - 1, y, 5, 1, "#000", .25); px(ctx, x, y - 15, 1, 15, "#5a3c24"); const w = Math.floor(T * 3) % 2; px(ctx, x + 1, y - 15, 7, 2, "#c8503c"); px(ctx, x + 1, y - 13, 6 + w, 2, "#a83c2c"); }
 }
 // ---------- sync with simulation ----------
 export function setWorld(nw, old) {
@@ -318,11 +362,9 @@ export function setWorld(nw, old) {
   if (same) {
     for (const ch of nw.chunks.values()) {
       const o = prev.chunks.get(ch.k); if (!o || !o.gc) continue;
-      ch.gc = o.gc; ch.fc = o.fc; ch.ov2 = o.ov2; ch.ov4 = o.ov4; ch.g = o.g; ch.waterPx = o.waterPx; ch.bakedSeason = o.bakedSeason; ch.fogClear = o.fogClear; ch.ovG = (ch.ovG || 0) + 1; ch.hm = o.hm; ch.hmax = o.hmax; ch.hp = o.hp; ch.hf = o.hf; ch.hz = o.hz;
+      ch.gc = o.gc; ch.ov2 = o.ov2; ch.ov4 = o.ov4; ch.g = o.g; ch.waterPx = o.waterPx; ch.bakedSeason = o.bakedSeason; ch.ovG = (ch.ovG || 0) + 1; ch.hm = o.hm; ch.hmax = o.hmax; ch.hp = o.hp; ch.hf = o.hf; ch.hz = o.hz;
       // repaint what differs
       for (let k = 0; k < C4 * C4; k++) if (((o.wear[k] / WK * 14) | 0) !== ((ch.wear[k] / WK * 14) | 0)) nw.dirtyGround.push(ch, k);
-      let fd = false; for (let k = 0; k < C * C; k++) if (o.fog[k] !== ch.fog[k]) { fd = true; break; }
-      if (fd) { if (!ch.fc && ch.fog.some(v => v)) ch.fogClear = false; paintFog(ch, 0, 0, CW, CH + (ch.hm || 0)); }
     }
     const ob = new Map(prev.S.b.map(b => [b.id, b])); for (const b of nw.S.b) { const q = ob.get(b.id); if (!q || q.done !== b.done || q.stage !== b.stage || q.crop !== b.crop || (!b.done && Math.abs((q.prog || 0) - b.prog) > .05)) repaintWorldRect(b.x - .5, b.y - .5, b.x + b.a + .5, b.y + b.b + .5); }
     for (const b of prev.S.b) if (!nw.S.b.find(q => q.id === b.id)) repaintWorldRect(b.x - .5, b.y - .5, b.x + b.a + .5, b.y + b.b + .5);
@@ -334,7 +376,8 @@ function consume() {
   const dg = W.dirtyGround;
   for (let i = 0; i < dg.length; i += 2) { const ch = dg[i]; if (ch.gc) (ch.dq || (ch.dq = new Set())).add(dg[i + 1]); else ch.lqOld = 1; } dg.length = 0;
   const df = W.dirtyFog;
-  for (const [cx, cy, r] of df) for (let j = Math.floor((cy - r - 1.5) / C); j <= Math.floor((cy + r + 1.5) / C); j++) for (let i = Math.floor((cx - r - 1.5) / C); i <= Math.floor((cx + r + 1.5) / C); i++) { const ch = W.chunks.get(M.ckey(i, j)); if (!ch) continue; ch.fogN = undefined; if (ch.lq && !ch.gc) ch.lqOld = 1; if (ch.hf) (ch.fq || (ch.fq = [])).push([cx, cy, r]); }
+  for (const [cx, cy, r] of df) for (let j = Math.floor((cy - r - 1.5) / C); j <= Math.floor((cy + r + 1.5) / C); j++) for (let i = Math.floor((cx - r - 1.5) / C); i <= Math.floor((cx + r + 1.5) / C); i++) { const ch = W.chunks.get(M.ckey(i, j)); if (!ch) continue; ch.fogV = (ch.fogV || 0) + 1; }
+  if (df.length) fogRev++;
   df.length = 0;
   for (const e of W.events) {
     if (e.k === "build" || e.k === "built" || e.k === "field" || e.k === "removed") { const b = e.b; repaintWorldRect(b.x - .5, b.y - .5, b.x + b.a + .5, b.y + b.b + .5); }
@@ -349,18 +392,12 @@ function consume() {
 }
 // paint the gathered changes of one visible chunk; a chunk that changed all over is simply baked again
 function flushDirty(ch, until) {
-  if (ch.fq && ch.hf && ch.bakedSeason) {
-    const [X0, Y0] = chunkOrigin(ch), q = ch.fq; ch.fq = null;
-    if (q.length > 6) paintFog(ch, 0, 0, CW, CH + ch.hm);
-    else for (const [cx, cy, r] of q) { const [a, b, c, d] = worldRectPx(cx - r - 1.5, cy - r - 1.5, cx + r + 1.5, cy + r + 1.5); paintFog(ch, a - X0, b - Y0, c - X0, d - Y0); }
-  }
   if (ch.dq && ch.dq.size && ch.gc) {
     if (ch.dq.size > 2500) { ch.dq = null; ch.bakedSeason = null; ch.job = null; return; }
     let n = 0; for (const k of ch.dq) { ch.dq.delete(k); const x = ch.x0 + (k % C4) / 4, y = ch.y0 + ((k / C4) | 0) / 4; repaintWorldRect(x, y, x + .25, y + .25); if ((++n & 15) === 0 && performance.now() > until) return; }
   }
 }
 // ---------- overview tiles (1/4 scale) ----------
-let _ovt = null; function ovTmp(w, h) { if (!_ovt || _ovt.width !== w || _ovt.height < h) { _ovt = document.createElement("canvas"); _ovt.width = w; _ovt.height = h + 8; } return _ovt; }
 function buildOverview(ch, f) {
   // simplified pre-rendered tile (1/f resolution) used when zoomed out: ground + trees + rocks + buildings, fog on top
   const key = "ov" + f + (view.gfx >= 2 ? "s" : ""), m = OVM * 4 / f; let o = ch[key];
@@ -370,8 +407,8 @@ function buildOverview(ch, f) {
   const full = ch.gc && ch.bakedSeason === season;
   if (full) c.drawImage(ch.gc, 0, m, CW / f, (CH + ch.hm) / f); else if (ch.lq) { c.imageSmoothingEnabled = f > 2; c.drawImage(ch.lq, 0, m, CW / f, ch.lq.height * 4 / f); c.imageSmoothingEnabled = true; }
   const ents = [];
-  for (const t of view.gfx >= 2 ? [] : ch.trees) { if (t.gone || M.hidden(W, t.x, t.y)) continue; const a = t.felled ? (t.sapling ? SP.bld.sapling[(t.t === "oak" || t.t === "birch" ? 2 : 0) + 1] : t.cleared ? null : SP.stump) : treeSprite(t); if (a) ents.push([t.x + t.y, a, t.x, t.y, 0]); }
-  for (const r of view.gfx >= 2 ? [] : ch.rocks) if (r.stone > 0 && !M.hidden(W, r.x, r.y)) ents.push([r.x + r.y, (r.big ? SP.bigRock : SP.rock)[Math.floor(r.v * 3) % 3], r.x, r.y, 0]);
+  for (const t of view.gfx >= 2 ? [] : ch.trees) { if (t.gone) continue; const a = t.felled ? (t.sapling ? SP.bld.sapling[(t.t === "oak" || t.t === "birch" ? 2 : 0) + 1] : t.cleared ? null : SP.stump) : treeSprite(t); if (a) ents.push([t.x + t.y, a, t.x, t.y, 0]); }
+  for (const r of view.gfx >= 2 ? [] : ch.rocks) if (r.stone > 0) ents.push([r.x + r.y, (r.big ? SP.bigRock : SP.rock)[Math.floor(r.v * 3) % 3], r.x, r.y, 0]);
   for (const b of W.S.b) { if (Math.floor((b.x + b.a / 2) / C) !== ch.cx || Math.floor((b.y + b.b / 2) / C) !== ch.cy) continue; const s = bSprite(b); if (!s) continue; ents.push([b.x + b.y + b.a / 2 + b.b / 2, s, b.x, b.y, 1, b]); }
   { const WS = wsp(); for (const w of W.S.wonders || []) if (Math.floor(w.x / C) === ch.cx && Math.floor(w.y / C) === ch.cy && WS[w.k]) ents.push([w.x + w.y, WS[w.k], w.x, w.y, 0]); }
   ents.sort((a, b) => a[0] - b[0]); c.imageSmoothingQuality = "low";
@@ -380,7 +417,6 @@ function buildOverview(ch, f) {
     const px = (sx(x, y) - X0 - s.ax) / f, py = ((isB ? sy(x, y) - bH(b) : gyH(x, y)) - Y0 - s.ay) / f + m;
     c.drawImage(s.canvas, px, py, s.w / f, s.h / f);
   }
-  if (full && ch.fc) { const t = ovTmp(o.width, o.height), tc = t.getContext("2d"); tc.clearRect(0, 0, t.width, t.height); tc.imageSmoothingEnabled = true; tc.drawImage(ch.fc, 0, m, CW / f, (CH + ch.hm) / f); tc.globalCompositeOperation = "source-atop"; tc.fillStyle = "rgb(31,39,42)"; tc.fillRect(0, 0, t.width, t.height); tc.globalCompositeOperation = "source-over"; c.drawImage(t, 0, 0); }
   ch[key + "G"] = ch.ovG || 0; ch[key + "At"] = performance.now();
 }
 // A painted chunk takes about 2.5 MB. Only the ones seen lately are kept (a phone browser closes the page when it runs out of memory);
@@ -441,7 +477,7 @@ export function frame(now, rdt) {
   for (const [, ch] of want) { let ok = true; for (let j = 0; j <= 1 && ok; j++) for (let i = 0; i <= 1 && ok; i++) ok = warmHeights(ch.cx + i, ch.cy + j, tb + budget); if (!ok) break; chunkMargin(ch); }
   // bake on a time budget so zooming out never freezes the frame
   vis.sort((a, b) => Math.hypot(chunkOrigin(a)[0] + CW / 2 - view.cam.x, chunkOrigin(a)[1] + CH / 2 - view.cam.y) - Math.hypot(chunkOrigin(b)[0] + CW / 2 - view.cam.x, chunkOrigin(b)[1] + CH / 2 - view.cam.y));
-  for (const ch of vis) { if (ch.fogN === undefined) { ch.fogN = 1; ch.allFog = ch.fog.every(v => v); } if (ch.lqOld && !ch.gc && T - (ch.lqAt || 0) > 2) { ch.lqOld = 0; ch.lqAt = T; ch.lqSeason = null; } }
+  for (const ch of vis) { ch.allFog = mistOf(ch).far; if (ch.lqOld && !ch.gc && T - (ch.lqAt || 0) > 2) { ch.lqOld = 0; ch.lqAt = T; ch.lqSeason = null; } }
   { const till = tb + (view.fast ? 4 : 6); for (const ch of vis) { flushDirty(ch, till); if (performance.now() > till) break; } }
   for (const ch of vis) { if (performance.now() - tb > budget) break; if (ch.bakedSeason !== season && ch.lqSeason !== season && !ch.allFog) quickSome(ch, tb + budget); }
   if (Z >= .5) for (const ch of vis) { if (performance.now() - tb > budget) break; if (ch.bakedSeason !== season && !ch.allFog) bakeSome(ch, tb + budget); }
@@ -452,23 +488,27 @@ export function frame(now, rdt) {
     for (const ch of vis) { if (performance.now() - tb > budget + 4) break; if (!(ch.gc && ch.bakedSeason === season) && !(ch.lq && ch.lqSeason === season)) continue; const o = ch[key]; if (!o || (ch[key + "G"] !== (ch.ovG || 0) && performance.now() - (ch[key + "At"] || 0) > 1500)) buildOverview(ch, OF); }
     vis.sort((a, b) => (a.cx + a.cy) - (b.cx + b.cy));
     const m = OVM * 4;
-    for (const ch of vis) {
+    for (let pass = 0; pass < 2; pass++) for (const ch of vis) { // first a little larger, so that no thin line shows between neighbours
+      const g = pass ? 0 : 5;
       if (ch.allFog) continue; const [X0, Y0] = chunkOrigin(ch), o = ch[key] || ch["ov" + (OF === 4 ? 2 : 4) + (gfx >= 2 ? "s" : "")];
-      if (o) { const f = o === ch.ov2 || o === ch.ov2s ? 2 : 4; ctx.drawImage(o, X0 - vx0, Y0 - vy0 - m, CW, o.height * f); }
-      else if (ch.lq) { ctx.drawImage(ch.lq, X0 - vx0, Y0 - vy0, CW, ch.lq.height * 4); }
+      if (o) { const f = o === ch.ov2 || o === ch.ov2s ? 2 : 4; ctx.drawImage(o, X0 - vx0 - g, Y0 - vy0 - m - g / 2, CW + 2 * g, o.height * f + g); }
+      else if (ch.lq) { ctx.drawImage(ch.lq, X0 - vx0 - g, Y0 - vy0 - g / 2, CW + 2 * g, ch.lq.height * 4 + g); }
     }
+    if (!view.noMist) drawMist(VWa, VHa, hour);
     const ps = Z < .5 ? [4, 6] : [3, 5];
     for (const p of S.people) if (!p.asleep && !p.inside) { const x = Math.round(sx(p.x, p.y) - vx0 - ps[0] / 2), y = Math.round(gyH(p.x, p.y) - vy0 - ps[1]); ctx.fillStyle = "#3a2a1c"; ctx.fillRect(x - 1, y - 1, ps[0] + 2, ps[1] + 2); ctx.fillStyle = p.pioneer || p.state === "pioneer" ? "#ffd27a" : "#f4e6c0"; ctx.fillRect(x, y, ps[0], ps[1]); }
   } else {
     for (const ch of vis) { if (ch.allFog) continue; const [X0, Y0] = chunkOrigin(ch); if (ch.gc && (ch.bakedSeason === season || !ch.lq)) ctx.drawImage(ch.gc, X0 - vx0, Y0 - vy0); else if (ch.lq) { const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = false; ctx.drawImage(ch.lq, X0 - vx0, Y0 - vy0, CW, ch.lq.height * 4); ctx.imageSmoothingEnabled = sm; } }
     if (k >= 1) { ctx.fillStyle = rgb(PAL[season].water[2]); const ph = Math.floor(T * 2); for (const ch of vis) { const wp = ch.waterPx; if (!wp || !wp.length) continue; const [X0, Y0] = chunkOrigin(ch), n = wp.length / 2; for (let i = 0; i < Math.min(12, n / 30); i++) { const q = ((ph * 7919 + i * 104729 + ch.cx * 31) % n) * 2; ctx.fillRect(X0 + wp[q] - vx0, Y0 + wp[q + 1] - vy0, 2, 1); } } }
-    for (const ch of vis) if (ch.fc) { const [X0, Y0] = chunkOrigin(ch); ctx.drawImage(ch.fc, X0 - vx0, Y0 - vy0); }
+    drawMistTrees(vis, VWa, VHa);
     drawShadows(hour, VWa, VHa);
     drawEntities(vis, hour, VWa, VHa);
+    if (!gfx && !view.fast) drawSmoke(hour);
+    if (!view.noMist) drawMist(VWa, VHa, hour);
     drawGhost();
     for (const p of parts) { const q = p.a / p.l; ctx.globalAlpha = (1 - q) * .7; ctx.fillStyle = "#d6d6d0"; const s = q < .4 ? 2 : 1; ctx.fillRect(Math.round(p.x - vx0), Math.round(p.y - vy0), s, s); } ctx.globalAlpha = 1;
   }
-  if (!over && !gfx && !view.fast) drawSmoke(hour);
+
   drawCloudShade(hour, VWa, VHa);
   // particles update
   for (const p of parts) { p.a += rdt; p.y -= rdt * 7; p.x += rdt * (p.vx + 2); } parts = parts.filter(p => p.a < p.l);
@@ -615,6 +655,7 @@ function drawEntities(vis, hour, VWa, VHa) {
     const depth = b.type === "fold" ? b.x + b.y + 3.2 : b.x + b.a + b.y + b.b - .5;
     if (b.upTo) { info.t = M.TYPES[b.upTo].name + " (rebuilding)"; info.d = "The villagers are turning this " + M.TYPES[b.type].name + " into a " + M.TYPES[b.upTo].name + ": " + Math.round(b.prog * 100) + "%."; ents.push({ depth: depth + 1, draw: () => { ctx.drawImage(s.canvas, X, Y); scaffold(b); }, box: [X, Y, X + s.w, Y + s.h, info] }); continue; }
     if (b.done) {
+      if (b.type === "cathedral") for (const oy of [.1, 2.2]) spr(ents, SP.bld.cattower, b.x + b.a - 1.5, b.y + oy, b.x + b.a + b.y + b.b - .4 + oy * .01, info, VWa, VHa, bH(b));
       if (b.type === "chapel") { const t = SP.bld.belltower, tx = b.x + b.a - 1.4, ty = b.y + 1, z = bH(b); spr(ents, t, tx, ty, b.x + b.a + b.y + b.b - .4, info, VWa, VHa, z); }
       if (b.type === "tavern") spr(ents, SP.bld.sign, b.x + b.a + .2, b.y + b.b - .2, b.x + b.a + b.y + b.b + .1, info, VWa, VHa, bH(b));
       if (b.type === "mill") { const z = bH(b), hx = sx(b.x, b.y) - s.ax + s.hub[0] - vx0, hy = sy(b.x, b.y) - z - s.ay + s.hub[1] - vy0, fast = (b.grind || 0) > W.S.tick; ents.push({ depth: depth + .05, draw: () => drawSails(hx, hy, fast) }); }
@@ -636,6 +677,7 @@ function drawEntities(vis, hour, VWa, VHa) {
       if (lead && !M.hidden(W, lead.x, lead.y) && (T.rest > 0 || hour >= 21.5 || hour < 5.3)) { const f = { x: lead.x + 1.2, y: lead.y + .9 }, fx = Math.round(sx(f.x, f.y) - vx0), fy = Math.round(gyH(f.x, f.y) - vy0);
         ents.push({ depth: f.x + f.y, draw: () => drawFire(fx, fy, hour), box: [fx - 7, fy - 10, fx + 7, fy + 4, { t: "Campfire", d: "The " + T.name + " is resting here." }] }); if (Math.random() < .08) parts.push({ x: sx(f.x, f.y), y: gyH(f.x, f.y) - 6, a: 0, l: 3 + Math.random() * 2, vx: (Math.random() - .3) * 3 }); } } }
   for (const b of S.b) if (b.type === "harbor" && b.pdx !== undefined) { const cx = b.x + b.a / 2, cy = b.y + b.b / 2; if (Math.abs(sx(cx, cy) - vx0 - VWa / 2) < VWa / 2 + 90 && Math.abs(gyH(cx, cy) - vy0 - VHa / 2) < VHa / 2 + 90) ents.push({ depth: -1e5, draw: () => drawPier(b) }); }
+  for (const m of S.marks || []) { const x = Math.round(sx(m.x, m.y) - vx0), y = Math.round(gyH(m.x, m.y) - vy0); if (x < -20 || x > VWa + 20 || y < -4 || y > VHa + 20) continue; ents.push({ depth: m.x + m.y, draw: () => drawMark(x, y, m, hour), box: [x - 9, y - 12, x + 9, y + 3, { t: { camp: "Explorers' camp", cairn: "Stone cairn", flag: "Way flag" }[m.k], d: "Left here by " + m.by + " on an expedition." }] }); }
   { const BS = boatSprites();
     for (const bt of S.boats) { const hb = S.b.find(q => q.id === bt.hb); if (!hb || M.hidden(W, bt.x, bt.y)) continue; const s = Math.cos(bt.hd) < 0 ? BS.l : BS.r, wx = bt.x + Math.sin(T * 1.3 + bt.id) * .0, bob = Math.round(Math.sin(T * (wkNow === "rain" ? 3 : 1.7) + bt.id) * (wkNow === "rain" ? 1.8 : .6));
       const crew = S.people.filter(q => bt.crew.includes(q.id)).map(q => q.name).join(", ");
@@ -909,8 +951,8 @@ export function minimap(cv2, focusX, focusY) {
   if (!mmBase || (sig !== mmSig && (performance.now() - mmAt > 6000 || mmBase.width !== L * 2))) {
     mmSig = sig; mmAt = performance.now(); mmTill = mmAt + 7; mmLate = false; mmBase = document.createElement("canvas"); mmBase.width = L * 2; mmBase.height = L; const b = mmBase.getContext("2d"), img = b.createImageData(L * 2, L), d = img.data;
     for (let ry = 0; ry < L; ry++) for (let rx = 0; rx < L; rx++) {
-      const x = ox + rx, y = oy + ry; if (M.hidden(W, x + .5, y + .5)) continue;
-      const col = mmTile(x + .5, y + .5), u = rx - ry + L - 1, v = (rx + ry) >> 1; if (v >= L) continue;
+      const x = ox + rx, y = oy + ry, mi = mistAt(x + .5, y + .5); if (mi >= 20) continue;
+      const col = mmTile(x + .5, y + .5); if (mi > 0) { col[0] = col[0] * .42 + 10; col[1] = col[1] * .42 + 14; col[2] = col[2] * .42 + 24; } const u = rx - ry + L - 1, v = (rx + ry) >> 1; if (v >= L) continue;
       for (const uu of [u, u + 1]) { const o = (v * L * 2 + uu) * 4; d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = 255; }
     }
     b.putImageData(img, 0, 0); mmTill = 0; if (mmLate) { mmSig = ""; mmAt -= 4000; }
@@ -966,8 +1008,8 @@ export function worldMap(cv2, force) {
     const b = wmBase.getContext("2d"), img = b.createImageData(L * 2, L), d = img.data;
     for (let i = 0; i < d.length; i += 4) { d[i] = 14; d[i + 1] = 22; d[i + 2] = 32; d[i + 3] = 255; }
     for (let ry = 0; ry < L; ry += st) for (let rx = 0; rx < L; rx += st) {
-      const x = ox + rx + st / 2, y = oy + ry + st / 2; if (M.hidden(W, x, y)) continue;
-      const col = mmTile(x, y), u = rx - ry + L - 1, v = (rx + ry) >> 1; if (v >= L) continue;
+      const x = ox + rx + st / 2, y = oy + ry + st / 2; const mi = mistAt(x, y); if (mi >= 20) continue;
+      const col = mmTile(x, y); if (mi > 0) { col[0] = col[0] * .42 + 10; col[1] = col[1] * .42 + 14; col[2] = col[2] * .42 + 24; } const u = rx - ry + L - 1, v = (rx + ry) >> 1; if (v >= L) continue;
       for (let dv = 0; dv < st && v + dv < L; dv++) for (let du = 0; du < 2 * st; du++) { const uu = u + du - (st - 1); if (uu < 0 || uu >= L * 2) continue; const o = ((v + dv) * L * 2 + uu) * 4; d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; }
     }
     b.putImageData(img, 0, 0);
@@ -977,7 +1019,7 @@ export function worldMap(cv2, force) {
   const fz = Math.max(1, cv2.width / Math.max(300, cv2.clientWidth || cv2.width)); c.textAlign = "center"; c.lineJoin = "round";
   const label = (t, x, y, col, size) => { c.font = "700 " + Math.round(size * fz * .85) + "px 'Trebuchet MS',sans-serif"; c.lineWidth = 3 * fz; c.strokeStyle = "rgba(10,14,20,.9)"; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y); };
   const star = (x, y, r) => { c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * .45 : r; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } c.closePath(); c.fillStyle = "#ffd24a"; c.fill(); c.lineWidth = 1.5; c.strokeStyle = "#3a2a10"; c.stroke(); };
-  for (const w of S.wonders || []) { const [x, y] = P(w.x, w.y); star(x, y, (6 + sc) * fz * .8); label(M.WONDERS[w.k].name, x, y - (9 + sc) * fz * .8, "#fff0b0", 9 + sc * 1.5); }
+  for (const w of S.wonders || []) { const [x, y] = P(w.x, w.y); star(x, y, (6 + sc) * fz * .8); if ((cv2.clientWidth || 999) > 500) label(M.WONDERS[w.k].name, x, y - (9 + sc) * fz * .8, "#fff0b0", 9 + sc * 1.5); }
   for (const t of S.towns || []) { const [x, y] = P(t.x, t.y); c.beginPath(); c.arc(x, y, (3 + sc) * fz * .8, 0, 6.3); c.fillStyle = "#f0c860"; c.fill(); c.lineWidth = 1.5 * fz; c.strokeStyle = "#2a1a0a"; c.stroke(); label(t.name, x, y - (7 + sc) * fz * .8, "#ffffff", 10 + sc * 1.5); }
   for (const b of S.b) if (b.type === "harbor" && b.done) { const [x, y] = P(b.x + 1.5, b.y + 1); c.fillStyle = "#5cb0e8"; c.fillRect(x - 3, y - 3, 6, 6); c.strokeStyle = "#0a2038"; c.lineWidth = 1.5; c.strokeRect(x - 3, y - 3, 6, 6); }
   for (const bt of S.boats || []) if (bt.st !== "dock") { const [x, y] = P(bt.x, bt.y); c.beginPath(); c.moveTo(x, y - 5); c.lineTo(x + 4, y + 3); c.lineTo(x - 4, y + 3); c.closePath(); c.fillStyle = "#fff"; c.fill(); c.lineWidth = 1.5; c.strokeStyle = "#0a2038"; c.stroke(); }

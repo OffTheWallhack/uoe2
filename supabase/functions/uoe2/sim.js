@@ -204,7 +204,7 @@ export const TYPES = {
   mill:   { name: "Windmill", a: 3, b: 3, cost: { wood: 80, stone: 30 }, drop: ["food"], time: 1500, d: "Harvests are ground here. Every sack of grain gives half again as much food.", unlock: "harvest" },
   tavern: { name: "Tavern", a: 4, b: 3, cost: { wood: 70, stone: 10 }, time: 1500, d: "Ale, songs and stories. Evenings are spent here instead of by the fire.", unlock: "pop10" },
   chapel: { name: "Chapel", a: 4, b: 3, cost: { wood: 60, stone: 40 }, time: 1800, d: "A small chapel with a bell. It rings every evening; on Sunday mornings everyone gathers here.", unlock: "pop12" },
-  tower:  { name: "Watchtower", a: 2, b: 2, cost: { wood: 40, stone: 10 }, time: 900, reveal: 20, d: "From the top you see far. Reveals the land all around." },
+  tower:  { name: "Watchtower", a: 2, b: 2, cost: { wood: 40, stone: 10 }, time: 900, reveal: 28, d: "From the top you see far. Reveals the land all around." },
   fold:   { name: "Sheepfold", a: 4, b: 4, cost: { wood: 50 }, time: 900, d: "A fenced pasture with sheep. A shepherd brings milk and cheese.", unlock: "pop8" },
   harbor: { name: "Harbour", a: 3, b: 2, cost: { wood: 90, stone: 15 }, time: 1500, sea: true, d: "A boat shed and a pier. Sailors explore the sea, the islands and the far coasts, and fish on the way.", unlock: "pop10" },
   apiary: { name: "Apiary", a: 2, b: 1, cost: { wood: 20 }, time: 400, d: "Straw beehives. Near flowers they give more honey.", unlock: "flowers" },
@@ -220,6 +220,8 @@ export const TYPES = {
   stonehouse: { name: "Stone House", a: 3, b: 3, cost: { cut: 80, planks: 30 }, beds: 5, time: 2000, warm: true, d: "Cut stone walls and a slate roof. Warm in winter: it burns half the firewood. Home for five.", unlock: "cut" },
   statue: { name: "Founder's Statue", a: 2, b: 2, cost: {}, time: 2400, mon: true, stages: [{ cut: 400 }, { cut: 700, planks: 200, coin: 8 }, { cut: 400, coin: 12 }], d: "A stone figure of the first settler on a tall pedestal. People come from far to see it.", unlock: "cut" },
   belfry: { name: "Bell Tower", a: 2, b: 2, cost: {}, time: 3000, mon: true, stages: [{ cut: 600, coin: 10 }, { cut: 900, planks: 300, coin: 15 }, { cut: 500, planks: 150, coin: 25 }], d: "A tall stone tower with a great bell. Its hours keep the whole village in step: everyone walks a little faster.", unlock: "statue" },
+  fountain: { name: "Great Fountain", a: 2, b: 2, cost: {}, time: 2600, mon: true, stages: [{ cut: 700, coin: 10 }, { cut: 900, planks: 200, coin: 20 }, { cut: 700, coin: 20 }], d: "Clear water falls from bowl to bowl. Families like to live near it: more children are born.", unlock: "belfry" },
+  cathedral: { name: "Cathedral", a: 6, b: 4, cost: {}, time: 4200, mon: true, stages: [{ cut: 1400, planks: 300, coin: 20 }, { cut: 1800, planks: 600, coin: 30 }, { cut: 1600, planks: 500, coin: 40 }], d: "The greatest building in the land. Its towers are seen from a day's walk away, and newcomers follow them.", unlock: "belfry" },
 };
 // the Mayor can order the workshops and houses too; monuments are the villagers' own great works (Book > Projects)
 export const RECIPES = {
@@ -231,7 +233,7 @@ export const RECIPES = {
 };
 export const TAX_SELL = .15, TAX_BUY = .3; // the market's cut when selling for coins and when buying with them
 export const BUILD_MENU = ["pit", "hut", "timber", "stonehouse", "longhouse", "store", "granary", "wcut", "forage", "fisher", "harbor", "quarry", "field", "mill", "fold", "apiary", "woodshed", "sawmill", "mason", "bakery", "brewery", "market", "well", "tavern", "chapel", "tower", "bridge", "fill", "torch", "bench"];
-export const UNLOCK_TEXT = { harvest: "Unlocks after the first harvest", pop7: "Unlocks at 7 villagers", pop8: "Unlocks at 8 villagers", pop10: "Unlocks at 10 villagers", pop12: "Unlocks at 12 villagers", pop15: "Unlocks at 15 villagers", path: "Unlocks with the first footpath", flowers: "Unlocks when the villagers find a flower meadow", mill: "Unlocks when a Windmill stands", tavern: "Unlocks when a Tavern stands", coins: "Unlocks with the first coins", planks: "Unlocks with the first planks", cut: "Unlocks with the first cut stone", statue: "Unlocks when the Founder's Statue stands" };
+export const UNLOCK_TEXT = { harvest: "Unlocks after the first harvest", pop7: "Unlocks at 7 villagers", pop8: "Unlocks at 8 villagers", pop10: "Unlocks at 10 villagers", pop12: "Unlocks at 12 villagers", pop15: "Unlocks at 15 villagers", path: "Unlocks with the first footpath", flowers: "Unlocks when the villagers find a flower meadow", mill: "Unlocks when a Windmill stands", tavern: "Unlocks when a Tavern stands", coins: "Unlocks with the first coins", planks: "Unlocks with the first planks", cut: "Unlocks with the first cut stone", statue: "Unlocks when the Founder's Statue stands", belfry: "Unlocks when the Bell Tower stands" };
 export const CROPS = { wheat: { name: "Wheat", yield: 30 }, barley: { name: "Barley", yield: 28 }, cabbage: { name: "Cabbage", yield: 34 }, flax: { name: "Flax", yield: 24 } };
 const NAMES = ["Branko", "Dusa", "Milan", "Olga", "Ratibor", "Svetla", "Zdeno", "Kveta", "Bohuslav", "Lubica", "Ctibor", "Milica", "Bohdan", "Mila", "Radko", "Vesna", "Dobroslav", "Luba", "Stano", "Zora", "Jarek", "Dana", "Ivo", "Hela", "Miro", "Nada", "Tomas", "Rada", "Vlk", "Bela", "Ondro", "Lada", "Kubo", "Sona", "Pavol", "Jela"];
 export const TOWN_NAMES = ["Lipovec", "Horka", "Brezina", "Potocik", "Kamenec", "Lucka", "Jedlove", "Vrsok", "Brod", "Medovec", "Sosnina", "Javorina", "Studnicka", "Dubina", "Skalka", "Rybnik", "Vresina", "Machnac"];
@@ -934,7 +936,7 @@ function walk(W, p, spd) {
 // village by day, sleep early, eat with the others and after one day of real time they grow up and take a trade.
 export const KID_TICKS = 345600; // 24 hours
 function births(W) {
-  const S = W.S; if (S.people.length < 8 || rnd(W) > .4) return;
+  const S = W.S; if (S.people.length < 8 || rnd(W) > (S.towns.some(t => t.fountain) ? .6 : .4)) return;
   const homes = [];
   for (const b of S.b) {
     const T = TYPES[b.type]; if (!b.done || b.upTo || !T.beds || T.hall) continue;
@@ -948,7 +950,7 @@ function births(W) {
   const [b, ad, tw] = homes[(rnd(W) * homes.length) | 0], d = doorOf(b), p = newPerson(W, d.x, d.y);
   p.kid = S.tick + KID_TICKS; p.role = "kid"; p.home = b.id; p.par = [ad[0].name, ad[1].name]; p.state = "play"; p.act = "Taking the first steps";
   S.people.push(p); addLog(W, "A child was born in " + tw.name + ": little " + p.name + ", to " + ad[0].name + " and " + ad[1].name + ".");
-  W.events.push({ k: "born", p, town: tw.name }); milestone(W, "child", "First Child", "Small feet run around the square. In a day the child will be grown.");
+  S.born = (S.born || 0) + 1; W.events.push({ k: "born", p, town: tw.name }); milestone(W, "child", "First Child", "Small feet run around the square. In a day the child will be grown.");
 }
 function kidStep(W, p, H, spd) {
   const S = W.S;
@@ -977,10 +979,10 @@ function updatePerson(W, p, H) {
   const S = W.S, cm = camp(W);
   p.moving = false;
   const ptw0 = S.towns.length ? townOf(W, p) : null, tw0 = ptw0 || S.towns[0] || { id: 1 }, hg = ptw0 ? ptw0.hungry : S.hungry, cold0 = ptw0 ? ptw0.cold : S.cold;
-  const spd = (hg ? .8 : 1.1) * (cold0 ? .85 : 1) * (1 + rallyStr(S) * .25) * (1 + wonderBonus(S, "speed") + townBonus(ptw0, "speed") + (ptw0 && ptw0.bell ? .06 : 0));
+  const spd = (hg ? .8 : 1.1) * (cold0 ? .85 : 1) * (1 + rallyStr(S) * .25) * (1 + wonderBonus(S, "speed") + townBonus(ptw0, "speed") + (ptw0 && ptw0.bell ? .06 : 0) + (S.feast > S.tick ? .12 : 0));
   if (S.phase === "choose") { p.t -= DT; if (p.t < 0) { p.t = 3 + rnd(W) * 5; const a = rnd(W) * 6.3; p.tx = S.wagon.x - 1 + Math.cos(a) * 2; p.ty = S.wagon.y + 1.2 + Math.sin(a) * 1.4; } walk(W, p, .6); return; }
   if (S.phase === "travel") { const q = pathAt(S, S.wagon.d - 1.4 - (p.id % 5) * .9); p.tx = q.x + (p.id % 2 ? .7 : -.7); p.ty = q.y + (p.id % 2 ? -.5 : .5); walk(W, p, 1.6); if (p.moving) addWear(W, p.x, p.y, .012 * DT); return; }
-  p.revT -= DT; if (p.revT <= 0) { p.revT = .75; reveal(W, p.x, p.y, p.trek ? ((S.gv || 0) >= 3 ? 9 : 7.5) : p.job === "scout" ? 6 : 3.4); }
+  p.revT -= DT; if (p.revT <= 0) { p.revT = .75; reveal(W, p.x, p.y, p.trek ? 13 : p.job === "scout" ? 9 : 5); }
   if (p.kid) { kidStep(W, p, H, spd); return; }
   switch (p.state) {
     case "arrive": if (walk(W, p, spd)) { p.state = "idle"; p.t = 1; } break;
@@ -1071,6 +1073,7 @@ function finishBuilding(W, s) {
   if (s.type === "tavern") milestone(W, "tavern", "Ale House", "Songs in the evening. The Brewery is unlocked.");
   if (s.type === "statue") { milestone(W, "statue", "The Founder in Stone", "Travellers come to see the statue; newcomers arrive sooner. The Bell Tower is unlocked."); const T = S.towns.find(t => t.id === s.town); if (T) T.statue = 1; }
   if (s.type === "belfry") { const T = S.towns.find(t => t.id === s.town); if (T) T.bell = 1; milestone(W, "belfry", "The Great Bell", "The bell keeps the hours. Everyone in that village walks a little faster."); }
+  if (s.type === "fountain" || s.type === "cathedral") { const T = S.towns.find(t => t.id === s.town); if (T) T[s.type] = 1; milestone(W, s.type, s.type === "fountain" ? "Clear Water" : "Bells over the Land", TYPES[s.type].d); if (s.type === "cathedral") reveal(W, s.x + 3, s.y + 2, 34); }
   if (s.type === "fold") for (let i = 0; i < 4; i++) S.sheep.push({ x: s.x + 1 + rnd(W) * 2, y: s.y + 1 + rnd(W) * 2, tx: 0, ty: 0, t: rnd(W) * 3, f: s.id, fx: 1 });
   addLog(W, (s.by === "mayor" ? "The Mayor's " : "A new ") + TYPES[s.type].name + " is finished.");
   W.events.push({ k: "built", b: s });
@@ -1081,7 +1084,7 @@ function finishBuilding(W, s) {
 // Where do the villagers build? Not wherever it is closest: houses and workplaces keep two free tiles around them (lanes for
 // walking and carrying), the square around the village hall stays open, and paved roads are never built over.
 const SPREAD = new Set(["pit", "hut", "longhouse", "field", "fold"]);
-const OPEN_SQUARE = new Set(["well", "tavern", "chapel", "bench", "torch", "apiary", "tower", "camp", "outpost", "statue", "belfry", "market"]);
+const OPEN_SQUARE = new Set(["well", "tavern", "chapel", "bench", "torch", "apiary", "tower", "camp", "outpost", "statue", "belfry", "fountain", "market"]);
 function findSite(W, type, ax, ay, rmin, rmax, again) {
   const T = TYPES[type], S = W.S; let best = null;
   const tw = S.towns.length ? townAt(S, ax, ay) : null, hall = tw && hallOf(W, tw), hc = hall ? center(hall) : null;
@@ -1183,6 +1186,7 @@ function plan(W) {
   }
   for (const t of S.towns) planTown(W, t);
 }
+const MONS = Object.keys(TYPES).filter(k => TYPES[k].mon);
 function planTown(W, T) {
   const S = W.S, hall = hallOf(W, T); if (!hall) return;
   const c = center(hall), mine = S.b.filter(b => b.town === T.id), ppl = S.people.filter(p => townOf(W, p).id === T.id && !p.pioneer), n = ppl.length;
@@ -1244,7 +1248,7 @@ function planTown(W, T) {
   if (S.ms.pop10 && n >= 14 && cnt("well") < Math.floor(n / 12)) L.push(["well", c, 5, 16]);
   if (n >= 6 && cnt("torch") < Math.floor(n / 3)) L.push(["torch", c, 2, 6 + cnt("torch") * 1.5]);
   if (S.ms.path && n >= 8 && cnt("bench") < Math.floor(n / 6)) L.push(["bench", c, 2, 10]);
-  { const proj = cfgOf(T, "proj") || {}, order = proj.order && proj.order.length ? proj.order : ["statue", "belfry"];
+  { const proj = cfgOf(T, "proj") || {}, order = MONS.slice().sort((p, q) => { const o = proj.order || [], i = k => { const n = o.indexOf(k); return n < 0 ? 50 + MONS.indexOf(k) : n; }; return i(p) - i(q); });
     if (S.ms.cut && n >= 16 && !mine.some(b => TYPES[b.type].mon && !b.done))
       for (const m of order) { const MT = TYPES[m]; if (!MT || !MT.mon || has(m) || proj.off && proj.off[m] || (MT.unlock && !S.ms[MT.unlock])) continue; if ((R.cut || 0) < capT(W, T) * .35) break; const site = findSite(W, m, c.x, c.y, 6, 16); if (site) { const b = addBuilding(W, m, site.x, site.y, "ai"); b.town = T.id; addLog(W, "The people of " + T.name + " have decided to raise " + an(MT.name) + ". A great work, built in three stages from what the village can spare."); return; } break; } }
   for (const [want, anchor, r0, r1] of L) {
@@ -1461,7 +1465,7 @@ function trekLaunch(W, tx, ty, by) {
   const a0 = rnd(W) * 6.28, looks = [0, 1, 2].map(i => { const q = dryNear(T.x + Math.cos(a0 + i * 2.1) * 10, T.y + Math.sin(a0 + i * 2.1) * 10) || T; return { x: q.x, y: q.y, k: "look" }; });
   const back = legs.slice(0, L - 1).reverse().map(q => ({ x: q.x, y: q.y, k: "back" })).concat([{ x: h.x, y: h.y, k: "home" }]);
   const dir = compass(T.x - h.x, T.y - h.y), name = dir[0].toUpperCase() + dir.slice(1) + "ern Expedition";
-  S.trek = { name: name.replace("north-ern", "North-eastern").replace(/ern Expedition$/, "ern Expedition"), dir, members: mem.map(p => p.id), hx: h.x, hy: h.y, tx: T.x, ty: T.y, path: [...legs, ...looks, ...back], i: 0, rest: 0, restAct: "", at: S.tick, found: [], stuck: 0, sk: 60, bd: 1e9, by, far: Math.round(d), rf: d > 150 ? .35 : 1 };
+  S.trek = { name: name.replace("north-ern", "North-eastern").replace(/ern Expedition$/, "ern Expedition"), dir, members: mem.map(p => p.id), hx: h.x, hy: h.y, tx: T.x, ty: T.y, path: [...legs, ...looks, ...back], i: 0, rest: 0, restAct: "", at: S.tick, found: [], stuck: 0, sk: 60, bd: 1e9, by, far: Math.round(d), rf: by === "mayor" ? Math.min(.16, 1.1 / L) : d > 150 ? .2 : .35 };
   resOf(S, homeTown(W)).food -= 24;
   for (const p of mem) { p.obj = null; p.carry = null; p.job = null; p.pack = true; p.trek = 1; p.state = "trek"; p.sit = false; p.inside = false; p.asleep = false; p.act = "Setting out on an expedition"; }
   addLog(W, mem.map(p => p.name).join(", ") + " set out to the " + dir + " with food for the road (" + Math.round(d) + " tiles). " + (by === "mayor" ? "The Mayor asked them to." : "They could not sit still any longer."));
@@ -1501,8 +1505,8 @@ function trekStep(W, p, H) {
   if (arrived) {
     p.unr = 0; T.i++; T.bd = 1e9; T.stuck = 0; T.sk = 60;
     if (wp.k === "home") { trekFinish(W); return; }
-    if (wp.last) { if ((S.gv || 0) >= 3 && !isWater(p.x, p.y)) S.campSite = { x: p.x, y: p.y }; T.rest = 600 + rnd(W) * 600; T.restAct = "Making camp and studying the land"; addLog(W, "The explorers reached the place they were heading for and are looking around."); }
-    else if (wp.k === "look") { T.rest = 480 + rnd(W) * 600; T.restAct = "Exploring the area"; }
+    if (wp.last) { if ((S.gv || 0) >= 3 && !isWater(p.x, p.y)) S.campSite = { x: p.x, y: p.y }; T.rest = (600 + rnd(W) * 600) * (T.rf || 1); leaveMark(W, p); T.restAct = "Making camp and studying the land"; addLog(W, "The explorers reached the place they were heading for and are looking around."); }
+    else if (wp.k === "look") { T.rest = (480 + rnd(W) * 600) * (T.rf || 1); T.restAct = "Exploring the area"; }
     else { T.rest = (480 + rnd(W) * 720) * (T.rf || 1); T.restAct = wp.k === "back" ? "Resting on the way home" : "Resting and eating"; if (rnd(W) < .3) addLog(W, TREK_TALES[(rnd(W) * TREK_TALES.length) | 0].replace("%", p.name)); }
     return;
   }
@@ -1517,6 +1521,71 @@ function trekStep(W, p, H) {
     } else T.stuck = 0;
     T.bd = d;
   }
+}
+// explorers leave something behind where they camped, so the land slowly fills with traces of the village
+function leaveMark(W, p) {
+  const S = W.S, L = S.marks || (S.marks = []), q = dryNear(p.x + 1.2, p.y + .8); if (!q || occAt(W, q.x, q.y) || L.some(m => Math.hypot(m.x - q.x, m.y - q.y) < 12)) return;
+  L.push({ x: q.x, y: q.y, k: ["camp", "camp", "cairn", "flag"][(rnd(W) * 4) | 0], by: p.name, at: S.tick }); if (L.length > 80) L.shift();
+}
+// ---------- sightings: things that glint in the mist just beyond the known land ----------
+// Every wonder, treasure or scroll piece that nobody has found and that lies within SIGHT tiles of explored land can be made out from afar.
+export const SIGHT = 26;
+function nearKnown(W, x, y, r) { for (let q = 0; q <= r; q += 2) for (let a = 0, n = q ? Math.ceil(q * 1.6) : 1; a < n; a++) if (!hidden(W, x + Math.cos(a / n * 6.283) * q, y + Math.sin(a / n * 6.283) * q)) return q; return -1; }
+export function sightings(W) {
+  const S = W.S; if (S.phase !== "settled") return []; if (W.sg && S.tick - W.sgAt < 80 && S.tick >= W.sgAt && W.sgN === S.wonders.length + S.treasures.length) return W.sg;
+  activate(W); const h = homeOf(W), out = [], bad = W.sgBad || new Set(), R = 170, add = (id, x, y, big) => {
+    const d = Math.hypot(x - h.x, y - h.y); if (d < 18 || d > 230 || bad.has(id) || isWater(x, y)) return; if (nearKnown(W, x, y, SIGHT) < 0) return; out.push({ id, x, y, big, d: Math.round(d), dir: compass(x - h.x, y - h.y) }); };
+  for (const w of wondersInRect(W, h.x - R, h.y - R, h.x + R, h.y + R)) if (!S.wonders.some(q => q.id === w.id)) add("w" + w.id, w.x, w.y, true);
+  for (let j = Math.floor((h.y - R) / RT); j <= Math.floor((h.y + R) / RT); j++) for (let i = Math.floor((h.x - R) / RT); i <= Math.floor((h.x + R) / RT); i++) { const t = treasureIn(W, i, j); if (t && !S.treasures.some(q => q.id === t.id)) add(t.id, t.x, t.y, false); }
+  for (const t of scrollSpots(W)) if (!S.treasures.some(q => q.id === t.id)) add(t.id, t.x, t.y, true);
+  out.sort((a, b) => a.d - b.d); const big = out.filter(q => q.big).slice(0, 4), small = out.filter(q => !q.big).slice(0, 5);
+  W.sgAt = S.tick; W.sgN = S.wonders.length + S.treasures.length; return W.sg = big.concat(small).sort((a, b) => a.d - b.d);
+}
+// ---------- goals: one next step at a time, with a small reward ----------
+const cntB = (W, t) => W.S.b.reduce((n, b) => n + (b.done && b.type === t ? 1 : 0), 0), won = W => new Set(W.S.wonders.map(w => w.k)).size, trs = W => W.S.treasures.filter(t => t.k !== "scroll").length;
+const popG = (n, rw) => ({ t: "Grow to " + n + " villagers", d: "Newcomers come when there is a free bed and enough food. Build houses and fields.", v: W => W.S.people.length, n, rw });
+export const GOALS = [
+  popG(8, { food: 40 }),
+  { t: "Bring in the first harvest", d: "The villagers plow, sow and harvest a field by themselves. You can pick the crop.", v: W => W.S.ms.harvest ? 1 : 0, n: 1, rw: { wood: 60 } },
+  { t: "Send out an expedition", d: "Tap Explore and choose something that glints in the mist.", v: W => W.S.ms.trek1 ? 1 : 0, n: 1, rw: { food: 60 } },
+  { t: "Find a treasure", d: "Expeditions find what lies hidden beyond the known land.", v: trs, n: 1, rw: { wood: 60, stone: 40 } },
+  popG(12, { food: 60, wood: 60 }),
+  { t: "Find a wonder of the world", d: "The big golden marks in the mist are the ones to follow.", v: won, n: 1, rw: { stone: 80, coin: 2 } },
+  { t: "Raise a Windmill", d: "It makes half again as much food from every harvest.", v: W => cntB(W, "mill"), n: 1, rw: { stone: 60 } },
+  { t: "Welcome a child", d: "Two grown-ups under one roof and a well-fed village are enough.", v: W => W.S.ms.child ? 1 : 0, n: 1, rw: { food: 100 } },
+  popG(18, { wood: 100, stone: 60 }),
+  { t: "Hold a feast", d: "Orders > Feast. Food and ale for everybody: the whole land walks faster and newcomers hurry here.", v: W => W.S.feasts || 0, n: 1, rw: { coin: 3 } },
+  { t: "Found a second village", d: "Pioneers settle in land you have explored: near a wonder, or where wood, stone or soil is rich.", v: W => W.S.towns.length, n: 2, rw: { planks: 80, coin: 3 } },
+  { t: "Find 3 wonders", d: "Each one gives the villages a lasting gift.", v: won, n: 3, rw: { cut: 100, coin: 4 } },
+  { t: "Finish the Founder's Statue", d: "A great work in three stages. It is built from cut stone and planks the village can spare.", v: W => cntB(W, "statue"), n: 1, rw: { coin: 10 } },
+  popG(30, { food: 200, wood: 200 }),
+  { t: "Find 8 treasures", d: "The Book keeps the list.", v: trs, n: 8, rw: { coin: 8 } },
+  { t: "Ring the Bell Tower", d: "The second great work.", v: W => cntB(W, "belfry"), n: 1, rw: { planks: 200, coin: 12 } },
+  { t: "Put the scroll together", d: "Three pieces lie in far places.", v: W => W.S.treasures.filter(t => t.k === "scroll").length, n: 3, rw: { coin: 12 } },
+  { t: "Four villages", d: "Villages trade with each other and tread roads between them.", v: W => W.S.towns.length, n: 4, rw: { cut: 200, planks: 200 } },
+  { t: "Open the Great Fountain", d: "The third great work.", v: W => cntB(W, "fountain"), n: 1, rw: { coin: 15 } },
+  popG(50, { food: 300, coin: 15 }),
+  { t: "Find 7 wonders", d: "Boats reach the ones that lie across the sea.", v: won, n: 7, rw: { cut: 300, coin: 15 } },
+  { t: "Raise the Cathedral", d: "The greatest work of all.", v: W => cntB(W, "cathedral"), n: 1, rw: { coin: 30 } },
+];
+export const goalAt = i => i < GOALS.length ? GOALS[i] : (i - GOALS.length) % 2 ? { t: "Find " + (8 + (i - GOALS.length >> 1)) + " wonders", d: "The world is large.", v: won, n: Math.min(WONDER_KINDS.length, 8 + (i - GOALS.length >> 1)), rw: { coin: 20 } } : popG(60 + (i - GOALS.length >> 1) * 10, { coin: 20 });
+export const goalNow = W => { const g = goalAt(W.S.gi || 0); return { ...g, have: Math.min(g.n, g.v(W)) }; };
+export const rewardText = rw => Object.entries(rw).map(([k, v]) => v + " " + (k === "coin" ? "coins" : GOOD_NAME[k].toLowerCase())).join(", ");
+function goalCheck(W) {
+  const S = W.S; if (S.gi === undefined) { S.gi = 0; while (S.gi < GOALS.length && GOALS[S.gi].v(W) >= GOALS[S.gi].n) S.gi++; return; } // an older world starts where it already is, without a shower of rewards
+  const g = goalAt(S.gi); if (g.v(W) < g.n) return; const T = homeTown(W); S.gi++;
+  for (const k in g.rw) { if (k === "coin") T.coin = Math.round(((T.coin || 0) + g.rw[k]) * 10000) / 10000; else addRes(W, T, k, g.rw[k]); }
+  addLog(W, "Goal reached: " + g.t + ". The village gained " + rewardText(g.rw) + "."); W.events.push({ k: "goal", t: g.t, rw: rewardText(g.rw) });
+}
+// ---------- the feast: the Mayor turns plenty into good spirits ----------
+export const FEAST_T = 14400;
+export function feastCost(W) { const n = W.S.people.length; return { food: n * 12, beer: W.S.ms.tavern ? n : 0 }; }
+export function feastWhy(W) { const S = W.S, c = feastCost(W), R = totalRes(S); if (S.phase !== "settled") return "Settle first."; if (S.feast > S.tick) return "The feast is still going on."; if (S.tick < (S.feastAt || 0)) return "Everyone is still full. Again in " + Math.ceil((S.feastAt - S.tick) / 240) + " min."; if (R.food < c.food * 1.3) return "Not enough food in the stores (" + Math.round(c.food * 1.3) + " needed)."; if (R.beer < c.beer) return "Not enough ale (" + c.beer + " needed)."; return null; }
+function holdFeast(W) {
+  const S = W.S, why = feastWhy(W); if (why) return why; const c = feastCost(W), R0 = totalRes(S);
+  for (const k in c) { let left = c[k]; if (!left) continue; for (const T of S.towns) { const R = resOf(S, T), q = Math.min(left, R[k], Math.ceil(c[k] * R[k] / Math.max(1, R0[k]))); R[k] -= q; left -= q; } }
+  S.feast = S.tick + FEAST_T; S.feastAt = S.tick + FEAST_T * 4; S.feasts = (S.feasts || 0) + 1; for (const T of S.towns) T.merry = Math.max(T.merry || 0, S.tick + FEAST_T);
+  addLog(W, "The Mayor called a feast. Tables in every square, music until late. Word of it travels far."); milestone(W, "feast", "The First Feast", "For an hour everyone walks faster and newcomers hurry here."); W.events.push({ k: "feast" }); S.rev++; return null;
 }
 const TREK_TALES = ["% saw deer drinking at a stream.", "The explorers crossed a stream and refilled their water.", "A storm of birds rose from a meadow as the explorers passed.", "% found wild berries and everyone ate well.", "Rain came. The explorers waited under a rock.", "The explorers carved a mark into a tree so they can find the way back."];
 function trekAI(W, H) {
@@ -1792,7 +1861,7 @@ export function step(W) {
     if (S.tick % 20 === 0) for (const b of S.b) if (b.done && b.type !== "bridge" && b.type !== "field" && !TYPES[b.type].hall) { b.wear = Math.min(1, (b.wear || 0) + 5 / (TYPES[b.type].deco || TYPES[b.type].mon ? 345600 : 172800) * (b.good ? .6 : 1)); if (b.fixing && S.tick - b.fixing > 2400) b.fixing = 0; }
     if (S.rally) { S.rally.t += DT; if (S.rally.t > 120) { addLog(W, "The rally is over. Everyone goes back to their own work."); S.rally = null; } }
     S.roleT -= DT; if (S.roleT <= 0) { S.roleT = 20; assignRoles(W); }
-    if (S.tick % 40 === 0) { discoverCheck(W); if (S.boats.length) boatDiscover(W); }
+    if (S.tick % 40 === 0) { goalCheck(W); discoverCheck(W); if (S.boats.length) boatDiscover(W); }
     S.trekT -= DT; if (S.trekT <= 0) { S.trekT = 60; trekAI(W, H); }
     S.boatT -= DT; if (S.boatT <= 0) { S.boatT = 30; boatAI(W, H); }
     for (const bt of S.boats.slice()) boatStep(W, bt, H);
@@ -1808,7 +1877,7 @@ export function step(W) {
       if (hid && tR.food >= 12 + nT * 2 && !night(H)) {
         const e = W.trail.find(q => !hidden(W, q.x, q.y)) || { x: 0, y: 0 }, p = newPerson(W, e.x, e.y), cm = camp(W), c = cm ? doorOf(cm) : { x: 0, y: 0 };
         p.state = "arrive"; p.tx = c.x; p.ty = c.y; p.act = "Arriving in the village"; p.home = hid; p.role = "wood";
-        S.people.push(p); S.arriveT = (900 + n * 240) * (tR.food >= capT(W, tn, "food") * .5 ? .6 : 1) * (1 - Math.min(.5, (S.renown || 0) * .05 + wonderBonus(S, "come"))) * (tn && tn.statue ? .8 : 1) * (tn && tn.merry > S.tick ? .7 : 1);
+        S.people.push(p); S.arriveT = (900 + n * 240) * (tR.food >= capT(W, tn, "food") * .5 ? .6 : 1) * (1 - Math.min(.5, (S.renown || 0) * .05 + wonderBonus(S, "come"))) * (tn && tn.statue ? .8 : 1) * (S.feast > S.tick ? .6 : 1) * (tn && tn.cathedral ? .8 : 1) * (tn && tn.merry > S.tick ? .7 : 1);
         addLog(W, p.name + " (" + p.trait + ") arrived and wants to live here.");
         W.events.push({ k: "arrive", p });
         if (!S.rumor && !S.trek && S.people.length >= 7 && rnd(W) < .35) makeRumor(W);
@@ -2107,6 +2176,8 @@ export function act(W, a) {
     S.roleT = 0; S.rev++; return null;
   }
   if (a.k === "trek") { activate(W); const err = trekLaunch(W, +a.x, +a.y, "mayor"); if (err) return err; S.rev++; return null; }
+  if (a.k === "sight") { activate(W); const q = sightings(W).find(s => s.id === a.id); if (!q) return "Nothing to see there any more."; const err = trekLaunch(W, q.x, q.y, "mayor"); if (err) { if (err.startsWith("There is no way")) { (W.sgBad || (W.sgBad = new Set())).add(q.id); W.sg = null; } return err; } S.trek.sg = q.id; S.rev++; return null; }
+  if (a.k === "feast") return holdFeast(W);
   if (a.k === "trekcancel") return trekRecall(W);
   if (a.k === "sail") { activate(W); const err = sailOrder(W, +a.x, +a.y); if (err) return err; S.rev++; return null; }
   if (a.k === "sailcancel") { const bt = S.boats.find(q => q.st === "out"); if (!bt) return "The boat is not out."; bt.st = "back"; bt.rest = 0; addLog(W, "The Mayor called the boat back."); S.rev++; return null; }
