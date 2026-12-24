@@ -12,8 +12,8 @@ const LIVE = !!CONFIG.url && !qs.has("sandbox");
 let ownerKey = null;
 try { const h = new URLSearchParams(location.hash.slice(1)); if (h.get("owner")) { localStorage.setItem("uoe2-owner", h.get("owner")); history.replaceState(null, "", location.pathname + location.search); } ownerKey = localStorage.getItem("uoe2-owner"); } catch (e) { }
 const OWNER = !LIVE || !!ownerKey;
-let W = null, speed = 1, acc = 0, mode = null, buildType = null, selId = 0, lastFull = 0, lastPoll = 0, busyAct = false, seenKey = LIVE ? "uoe2-seen-live" : "uoe2-seen-sandbox";
-const view = G.view; let envAcc = 0; view.sfx = SND.sfx;
+let W = null, speed = 1, acc = 0, mode = null, buildType = null, selId = 0, catchup = null, fling = null, vel = { x: 0, y: 0, t: 0 }, lastFull = 0, lastPoll = 0, busyAct = false, seenKey = LIVE ? "uoe2-seen-live" : "uoe2-seen-sandbox";
+const view = G.view; let envAcc = 0; view.sfx = SND.sfx; view.cloudEl = $("clouds");
 function soundEnv() {
   const S = W.S, clk = M.clockOf(S), hour = view.hourOverride ?? clk.hour, wk = view.weatherOverride || S.weather.kind, wx = (view.cam.x / 8 + view.cam.y / 4) / 2, wy = (view.cam.y / 4 - view.cam.x / 8) / 2, night = G.nightOf(hour);
   SND.setEnv({ night, day: 1 - night, rain: wk === "rain" ? 1 : 0, snow: wk === "snow" ? 1 : 0, water: M.isWater(wx, wy) || M.isWater(wx + 6, wy + 6) ? 1 : 0, warm: M.seasonOf(clk.month) === "winter" ? 0 : 1, frozen: M.tundraV(wx, wy) > 0 ? 1 : 0 });
@@ -83,7 +83,8 @@ function ui() {
   $("coinr").hidden = !(S.phase === "settled" && (coins > 0.0049 || S.trade.n)); $("rcoin").textContent = coins.toFixed(coins < 10 ? 2 : 1); $("cap").parentElement.hidden = !$("coinr").hidden; $("rpop").textContent = S.people.length + (S.phase === "settled" ? "/" + beds : "");
   $("cap").textContent = cap; $("food").classList.toggle("low", S.hungry);
   const clk = M.clockOf(S), hour = view.hourOverride ?? clk.hour, sea = view.seasonOverride || M.seasonOf(clk.month), wk = view.weatherOverride || S.weather.kind;
-  $("hud").textContent = cap1(sea) + " · " + hhmm(hour) + " · " + cap1(wk) + (S.weather.temp != null && !view.weatherOverride ? " " + Math.round(S.weather.temp) + "°C" : "") + (speed > 1 ? " · ×" + speed : "") + (LIVE ? (OWNER ? " · Mayor" : " · Watching") : " · Test world");
+  const kids = S.people.reduce((q, p) => q + (p.kid ? 1 : 0), 0); $("rpop").parentElement.title = "Villagers / beds" + (kids ? " (" + kids + " children)" : "");
+  if (innerWidth < 620) $("hud").textContent = hhmm(hour) + (speed > 1 ? " ×" + speed : ""); else $("hud").textContent = cap1(sea) + " · " + hhmm(hour) + " · " + cap1(wk) + (S.weather.temp != null && !view.weatherOverride ? " " + Math.round(S.weather.temp) + "°C" : "") + (speed > 1 ? " · ×" + speed : "") + (LIVE ? (OWNER ? " · Mayor" : " · Watching") : " · Test world");
   $("zl").textContent = (view.zoom >= 1 ? view.zoom : view.zoom.toFixed(2).replace(/0$/, "")) + "×";
   if (S.phase === "choose") { if (OWNER) { if (!view.ghost) banner("Your wagon has arrived. Tap a spot to settle."); } else banner("The settlers are waiting for the Mayor to choose a place."); }
   else if (S.phase === "travel") banner("The wagon is on its way…");
@@ -224,7 +225,7 @@ function fillBook() {
 }
 // ---- village overview sheet (opened from the top bar) ----
 let vilSig = "";
-const ROLE_NAMES = { wood: "Woodcutters & foresters", food: "Farmers & gatherers", stone: "Stone workers", build: "Builders", scout: "Scouts", craft: "Craftsmen & traders" };
+const ROLE_NAMES = { wood: "Woodcutters & foresters", food: "Farmers & gatherers", stone: "Stone workers", build: "Builders", scout: "Scouts", kid: "Children", craft: "Craftsmen & traders" };
 // ---- the Mayor's settings in the Book: Work, Stock, Production, Projects (per village, percentages, Auto unless changed) ----
 let cfgTown = 0, setSig = "";
 function townSelect(towns, T) { const d = document.createElement("div"); d.className = "tsel"; d.append(document.createTextNode("Village")); const sel = document.createElement("select"); for (const t of towns) { const o = document.createElement("option"); o.value = t.id; o.textContent = t.name; if (t.id === T.id) o.selected = true; sel.appendChild(o); } sel.addEventListener("change", () => { cfgTown = +sel.value; setSig = ""; mktSig = ""; bookSig = ""; fillBook(); }); d.appendChild(sel); return d; }
@@ -237,7 +238,7 @@ function autoBtn(box, auto, onClick, txt) { const b = elx("button", "btn" + (aut
 function fillSettings(tab) {
   const S = W.S, box = $(tab + "body"), towns = S.towns || []; if (!towns.length) { box.textContent = ""; para(box, "Nothing to decide yet.", "meta"); return; }
   const T = towns.find(t => t.id === cfgTown) || towns[0]; cfgTown = T.id;
-  const R = M.resOf(S, T), ppl = S.people.filter(p => !p.pioneer && M.townOf(W, p).id === T.id), n = ppl.length, mine = S.b.filter(b => b.town === T.id);
+  const R = M.resOf(S, T), ppl = S.people.filter(p => !p.pioneer && !p.kid && M.townOf(W, p).id === T.id), n = ppl.length, mine = S.b.filter(b => b.town === T.id);
   const sig = [tab, T.id, n, JSON.stringify(T.cfg || 0), M.ALLK.map(k => Math.round((R[k] || 0) / 5)).join(","), mine.filter(b => b.done).length, mine.filter(b => !b.done).map(b => b.type + (b.stage || 0) + Math.round((b.prog || 0) * 20)).join(), ppl.map(p => p.role).sort().join(), Math.floor(S.tick / 120)].join("|"); if (sig === setSig) return; setSig = sig; box.textContent = "";
   if (towns.length > 1) box.appendChild(townSelect(towns, T));
   const cfg = T.cfg || {}, set = (key, val) => doAct({ k: "cfg", town: T.id, key, val });
@@ -387,18 +388,20 @@ function fitWorld() {
   view.cam.x = (b.x0 + b.x1) / 2; view.cam.y = (b.y0 + b.y1) / 2 - 20; setZoom(z); mode = null;
 }
 // ---------- input ----------
+const calm = matchMedia("(prefers-reduced-motion:reduce)").matches; // no gliding map for people who asked for less motion
 const cv = $("cv"), tip = $("tip"), ptrs = new Map(); let down = null, pinch = null, tipTimer = 0;
 function showTip(info, cx, cy) { if (!info) { tip.hidden = true; return; } tip.textContent = ""; const b = document.createElement("b"); b.textContent = info.t; tip.append(b, document.createTextNode(info.d)); tip.hidden = false; const st = $("stage"), r = st.getBoundingClientRect(), f = r.width / (st.clientWidth || r.width) || 1; tip.style.left = M.clamp((cx - r.left) / f + 14, 4, st.clientWidth - tip.offsetWidth - 4) + "px"; tip.style.top = M.clamp((cy - r.top) / f + 14, 4, st.clientHeight - tip.offsetHeight - 4) + "px"; }
-cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) }; down = null; } else down = { x: e.clientX, y: e.clientY, moved: false }; });
+cv.addEventListener("pointerdown", e => { fling = null; vel = { x: 0, y: 0, t: performance.now() }; cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) }; down = null; } else down = { x: e.clientX, y: e.clientY, moved: false }; });
 cv.addEventListener("pointermove", e => {
   const p = ptrs.get(e.pointerId);
+  if (p && down) { const k = G.artPerCss(), t = performance.now(), dt = Math.max(4, t - vel.t) / 1000, q = Math.min(1, dt * 18); vel.x += (-(e.clientX - p.x) * k / dt - vel.x) * q; vel.y += (-(e.clientY - p.y) * k / dt - vel.y) * q; vel.t = t; }
   if (!p) { if (e.pointerType === "mouse") { const w = G.toWorld(e.clientX, e.clientY); view.hover = { vx: w.vx, vy: w.vy }; showTip(G.hitAt(w.vx, w.vy), e.clientX, e.clientY); } return; }
   if (pinch && ptrs.size === 2) { p.x = e.clientX; p.y = e.clientY; const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (d / pinch.d > 1.35) { zoomStep(1); pinch.d = d; } else if (d / pinch.d < .74) { zoomStep(-1); pinch.d = d; } return; }
   if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) { down.moved = true; cv.classList.add("drag"); tip.hidden = true; mode = null; }
   if (down && down.moved) { const k = G.artPerCss(); view.cam.x -= (e.clientX - p.x) * k; view.cam.y -= (e.clientY - p.y) * k; }
   p.x = e.clientX; p.y = e.clientY;
 });
-cv.addEventListener("pointerup", e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; cv.classList.remove("drag"); if (down && !down.moved) tap(e.clientX, e.clientY); down = null; });
+cv.addEventListener("pointerup", e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; cv.classList.remove("drag"); if (down && !down.moved) tap(e.clientX, e.clientY); else if (down && !calm && performance.now() - vel.t < 70 && Math.hypot(vel.x, vel.y) > 40) fling = { x: M.clamp(vel.x, -900, 900), y: M.clamp(vel.y, -900, 900) }; down = null; });
 cv.addEventListener("pointercancel", e => { ptrs.delete(e.pointerId); down = null; pinch = null; });
 cv.addEventListener("pointerleave", () => { view.hover = null; if (!ptrs.size) tip.hidden = true; });
 cv.addEventListener("wheel", e => { e.preventDefault(); zoomStep(e.deltaY < 0 ? 1 : -1); }, { passive: false });
@@ -406,7 +409,7 @@ cv.addEventListener("wheel", e => { e.preventDefault(); zoomStep(e.deltaY < 0 ? 
 for (const ev of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
 document.addEventListener("dblclick", e => e.preventDefault(), { passive: false });
 let lastTouchEnd = 0; document.addEventListener("touchend", e => { const now = Date.now(); if (now - lastTouchEnd < 350) e.preventDefault(); lastTouchEnd = now; }, { passive: false });
-document.addEventListener("touchmove", e => { if (e.touches.length > 1 || !e.target.closest(".sheet,.sel,.grid")) e.preventDefault(); }, { passive: false });
+document.addEventListener("touchmove", e => { if (e.touches.length > 1 || !e.target.closest(".sheet,.sel,.grid,.card2")) e.preventDefault(); }, { passive: false });
 addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && ["+", "-", "=", "0"].includes(e.key)) { e.preventDefault(); zoomStep(e.key === "-" ? -1 : 1); } });
 function tap(cx, cy) {
   const w = G.toWorld(cx, cy), S = W.S;
@@ -456,7 +459,7 @@ const GFX_OPTS = [["auto", "Auto"], ["0", "Full"], ["1", "Simple"], ["2", "Very 
 let gfxPref = "auto"; try { const v = localStorage.getItem("uoe2-gfx"); if (GFX_OPTS.some(o => o[0] === v)) gfxPref = v; } catch (e) { }
 let gfxAuto = 0, slowT = 0, calmT = 0, ema = 33;
 function applyGfx(init) {
-  const g = gfxPref === "auto" ? gfxAuto : +gfxPref; if ((view.gfx || 0) !== g) { view.gfx = g; if (!init) G.resize(); }
+  const g = gfxPref === "auto" ? gfxAuto : +gfxPref; if ((view.gfx || 0) !== g) { view.gfx = g; if (!init) G.resize(); } $("vig").hidden = g > 0;
   const box = $("gfxsz"); box.textContent = "";
   for (const [v, name] of GFX_OPTS) { const b = document.createElement("button"); b.className = "btn" + (v === gfxPref ? " on" : ""); b.textContent = name; b.addEventListener("click", () => { gfxPref = v; slowT = 0; try { localStorage.setItem("uoe2-gfx", v); } catch (e) { } applyGfx(); }); box.appendChild(b); }
 }
@@ -497,19 +500,42 @@ function welcomeBack() {
   const ul = $("wblist"); ul.textContent = "";
   const add = t => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); };
   add("Food " + sgn(d("food")) + " · Wood " + sgn(d("wood")) + " · Stone " + sgn(d("stone")) + " · Villagers " + sgn(S.people.length - seen.pop));
-  for (const t of lines.slice(-8)) add(t);
+  for (const t of lines.slice(innerWidth < 620 ? -5 : -8)) add(t);
   if (!lines.length) add("A quiet time. The villagers went about their days.");
   $("wb").hidden = false;
 }
 $("wbok").addEventListener("click", () => $("wb").hidden = true);
-function markSeen() { try { const S = W.S; localStorage.setItem(seenKey, JSON.stringify({ seed: S.seed, tick: S.tick, res: M.totalRes(S), pop: S.people.length })); } catch (e) { } }
+function markSeen() { if (catchup) return; try { const S = W.S; localStorage.setItem(seenKey, JSON.stringify({ seed: S.seed, tick: S.tick, res: M.totalRes(S), pop: S.people.length })); } catch (e) { } }
+// ---------- the hours while nobody was watching ----------
+// The village lives through the time you were away (up to a whole day) in front of your eyes, as fast as the device can. It can be skipped.
+const DAYT = 345600;
+function beginCatchUp() {
+  const S = W.S, goal = M.tickNow(S, Date.now() + (S.clockShift || 0)); let gap = goal - S.tick; if (gap <= 0) return false;
+  if (gap > DAYT) { const cut = gap - DAYT; S.slept = (S.slept || 0) + cut; S.t0 += cut * 250; gap = DAYT; } // away for longer: the first days were quiet
+  if (gap <= 1200) { M.advance(W, S.tick + gap); return false; }
+  catchup = { from: S.tick, to: S.tick + gap }; $("cu").hidden = false; return true;
+}
+function catchUp() {
+  const S = W.S, c = catchup, t0 = performance.now(); view.fast = true;
+  while (S.tick < c.to) { M.step(W); if ((S.tick & 3) === 0 && performance.now() - t0 > 38) break; }
+  const q = (S.tick - c.from) / (c.to - c.from), left = Math.round((c.to - S.tick) / 240); $("cubar").style.transform = "scaleX(" + q.toFixed(3) + ")"; $("cutxt").textContent = "Living through the time you were away · " + (left >= 60 ? Math.floor(left / 60) + " h " : "") + (left % 60) + " min left";
+  if (S.tick >= c.to) endCatchUp();
+}
+function endCatchUp() {
+  const S = W.S, c = catchup; if (!c) return; catchup = null; view.fast = false; acc = 0; $("cu").hidden = true;
+  if (S.tick < c.to) { S.slept = (S.slept || 0) + c.to - S.tick; S.t0 += (c.to - S.tick) * 250; } // skipped: the village simply rested
+  welcomeBack(); markSeen(); saveSandbox(true);
+}
+$("cuskip").addEventListener("click", endCatchUp);
 // ---------- main loop ----------
 let SIMBUDGET = +(new URLSearchParams(location.search).get("sb") || 26), last = performance.now(), uiAcc = 0, saveAcc = 0, mmAcc = 1;
 function loop(now) {
   requestAnimationFrame(loop);
-  const rdt = Math.min(.25, (now - last) / 1000); if (now - last < (view.fast ? 50 : view.gfx >= 2 && view.zoom < 1 ? 45 : 30)) return; last = now; watchSpeed(rdt);
+  const rdt = Math.min(.25, (now - last) / 1000); if (now - last < ((down && down.moved) || fling || pinch ? 12 : view.fast ? 50 : view.gfx >= 2 && view.zoom < 1 ? 45 : 30)) return; last = now; // the map follows a finger at full speed; otherwise 30 pictures a second save the battery watchSpeed(rdt);
   if (!W) return;
-  if (LIVE) M.advance(W, M.tickNow(W.S, Date.now()), 80);
+  if (fling) { view.cam.x += fling.x * rdt; view.cam.y += fling.y * rdt; const q = Math.exp(-rdt * 4.2); fling.x *= q; fling.y *= q; if (Math.hypot(fling.x, fling.y) < 6) fling = null; }
+  if (catchup) catchUp();
+  else if (LIVE) M.advance(W, M.tickNow(W.S, Date.now()), 80);
   else {
     acc += rdt * speed / M.DT; const n = Math.min(400, Math.floor(acc)); acc -= n; const t0 = performance.now();
     for (let i = 0; i < n; i++) { M.step(W); if ((i & 3) === 3 && performance.now() - t0 > SIMBUDGET) { acc = 0; break; } } // fast-forward never starves the picture: what does not fit is dropped
@@ -519,7 +545,10 @@ function loop(now) {
     if (speed === 1) W.S.t0 = Date.now() - W.S.tick * 250 + (W.S.clockShift || 0); else W.S.clockShift = W.S.t0 + W.S.tick * 250 - Date.now();
   }
   for (const e of W.events) {
+    if (catchup && !["milestone", "wonder", "town", "born"].includes(e.k)) continue; // hours fly by: only the big news
     if (e.k === "milestone") { feed("🏆", e.title, e.txt); SND.sfx("milestone"); }
+    else if (e.k === "born") feed("👶", e.p.name + " was born in " + e.town);
+    else if (e.k === "grown") feed("🎓", e.p.name + " has grown up");
     else if (e.k === "arrive" && e.p) feed("👋", e.p.name + " moved in");
     else if (e.k === "built" && e.b && M.TYPES[e.b.type] && !["torch", "bench", "field"].includes(e.b.type)) feed("🔨", M.TYPES[e.b.upTo || e.b.type].name + " finished");
     else if (e.k === "wonder") { feed("🗿", "Wonder found: " + M.WONDERS[e.w.k].name); SND.sfx("wonder"); }
@@ -551,11 +580,11 @@ async function start() {
     if (LIVE) { await syncFull(true); }
     else {
       let S = null; try { S = JSON.parse(localStorage.getItem("uoe2-sandbox") || "null"); } catch (e) { }
-      if (S && S.v === 1) { W = M.load(S); M.advance(W, Math.max(W.S.tick, M.tickNow(W.S, Date.now())), 14400); G.setWorld(W); }
+      if (S && S.v === 1) { W = M.load(S); beginCatchUp(); G.setWorld(W); }
       else newSandbox(window.UOE_SEED || ((Math.random() * 1e9) | 0));
     }
     const c = M.camp(W); if (c) centerOn(c.x + 1.5, c.y + 1.5); else centerOn(W.S.wagon.x, W.S.wagon.y);
-    welcomeBack(); markSeen();
+    if (!catchup) { welcomeBack(); markSeen(); }
   } catch (e) { banner("The world could not be loaded.", String(e.message || e)); console.error(e); }
   $("busy").style.display = "none";
   view.warm = performance.now() + 2500; // bake the ground faster for the first moments

@@ -14,6 +14,10 @@ const ROOF={red:[182,66,52],brown:[118,80,52],teal:[64,122,116],slate:[90,100,12
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
 const mul=(c,m)=>[c[0]*m,c[1]*m,c[2]*m];
 const SNOW=[238,243,250];
+// a snow blanket on a roof: thick from the ridge down, with a wavy lower edge where the roof shows again. t: 0 at the ridge, 1 at the eaves
+function snowOn(c,t,px,py,sh=1){ // sh: how lit the slope is. Snow in shade turns blue, not grey (the caller multiplies by sh, so it is divided out here)
+  const e=.80+(ih(px>>2,7)-.5)*.2+(ih(px,3)-.5)*.08;if(t>=e)return ih(px*3,py*5)<.12?mix(c,SNOW,.7):c;
+  const k=clamp((1-sh)*1.5+(t<e-.05?t*.25:.45)+(ih(px*3,py*5)>.93?.12:0),0,.85),q=mix([246,249,253],[150,174,212],k);return[q[0]/sh,q[1]/sh,q[2]/sh]}
 // ---- face primitives (view ray: p(t)=(x0+t, y0+t, 8t); larger t = nearer) ----
 const XP=(c,ylo,yhi,zlo,zhi,col)=>({hit(x0,y0){const t=c-x0,y=y0+t,z=8*t;if(y<ylo||y>yhi||z<zlo)return null;const zh=typeof zhi==="function"?zhi(y):zhi;if(z>zh)return null;return{t,u:y,v:z}},col});
 const YP=(c,xlo,xhi,zlo,zhi,col)=>({hit(x0,y0){const t=c-y0,x=x0+t,z=8*t;if(x<xlo||x>xhi||z<zlo)return null;const zh=typeof zhi==="function"?zhi(x):zhi;if(z>zh)return null;return{t,u:x,v:z}},col});
@@ -68,12 +72,19 @@ function oak(size,v,season,birch,kind){
     let best=null;
     for(const b of blobs){const dx=(x-cx-b[0])/b[2],dy=(y-cy-b[1])/b[2],dd=dx*dx+dy*dy;if(dd<1&&(!best||dd<best.dd))best={dd,dx,dy}}
     if(!best)continue;
-    if(bare){if(ih(x*3+v*10,y*5)<.18)put(S.img,w,x,y,[90,76,64]);else if(best.dy<-.3&&ih(x,y)<.7)put(S.img,w,x,y,SNOW);continue}
+    if(bare)continue;
     const L=.55+(-best.dx*.5-best.dy*.6)*.5+(ih(x+v*40,y)-.5)*.5;
     let c=P.leaf[clamp(Math.round(L*3),0,3)];if(birch)c=mix(c,[200,220,120],.3);
     put(S.img,w,x,y,c);
   }
   if(kind==='willow'&&!bare)for(let x=cx-r;x<=cx+r;x++){if((x+((v*7)|0))%2||ih(x*5,v*9)<.15)continue;let yb=-1;for(let y=h-6;y>=0;y--)if(S.img.data[(y*w+x)*4+3]){yb=y;break}if(yb<0)continue;const L=5+((ih(x,v*3+1)*7)|0);for(let y=yb-1;y<yb+L&&y<h-5;y++)put(S.img,w,x,y,y>yb+L-3?P.leaf[3]:P.leaf[(x+y)%3?0:1])}
+  if(bare){ // a bare crown: limbs that fork twice, with snow resting on them
+    const bk=birch?[206,202,196]:[104,82,64],dk=birch?[150,146,142]:[78,60,46],tips=[];
+    const limb=(x,y,a,L,d)=>{let X=x,Y=y;for(let i=0;i<L;i++){X+=Math.cos(a);Y+=Math.sin(a);const px=Math.round(X),py=Math.round(Y);if(py<1||px<1||px>w-2)break;put(S.img,w,px,py,d===2||i%3===2?dk:bk);if(!d&&i<L*.5)put(S.img,w,px+1,py,dk);if(Math.abs(Math.cos(a))>.4)tips.push([px,py-1])}
+      if(d<2){const j=(ih(d*7+((v*9)|0),Math.round(a*9))-.5)*.3;for(const q of [-.5,.5])limb(X,Y,clamp(a+q+j,-2.95,-.2),L*(d?.6:.66),d+1)}};
+    const by=cy+r-1;for(const [a,o,L] of [[-2.3,2,.72],[-1.5,5,.66],[-.85,1,.72]])limb(cx,by-o*size,a+(ih(((v*9)|0)+3,Math.round(a*10))-.5)*.25,r*L,0);
+    for(const [x,y] of tips)if(y>=0&&S.img.data[(y*w+x)*4+3]===0&&ih(x*3,y*5+v*9)<.6)put(S.img,w,x,y,SNOW);
+  }
   const tx=cx,ty0=cy+r-2;for(let y=ty0;y<h-2;y++){const c=birch?(y%3?[226,222,214]:[44,40,40]):[90,62,40];put(S.img,w,tx,y,c);put(S.img,w,tx+1,y,mul(c,.7))}
   for(let x=-r;x<=r+2;x++)for(let y=0;y<2;y++)if(Math.abs(x)<r*.9)put(S.img,w,cx+x+2,h-3+y,[0,0,0],46);
   return finishOutline(S);
@@ -110,7 +121,7 @@ function wagonModel(season){
 // ---- A-frame tent of the wagon camp ----
 function tentModel(season){
   const a=2.6,b=2.1,rr=13,ym=b/2,ov=.12,k=(rr)/(ym+ov),snow=PAL[season].snow;
-  const cl=(sh)=>(h,px,py)=>{const s=Math.abs(h.v-ym);let c=[218,204,172];if(Math.floor(h.u*3)%2)c=mul(c,.95);if(s<.1)c=[176,150,112];if(snow&&ih(px*3,py*5)<.85-s*.3)c=[238,243,250];return mul(c,sh*(.94+ih(px,py)*.1))};
+  const cl=(sh)=>(h,px,py)=>{const s=Math.abs(h.v-ym);let c=[218,204,172];if(Math.floor(h.u*3)%2)c=mul(c,.95);if(s<.1)c=[176,150,112];if(snow)c=snowOn(c,s/(ym+ov),px,py,sh);return mul(c,sh*(.94+ih(px,py)*.1))};
   const f=[];
   f.push(XP(a,0,b,0,y=>rr*(1-Math.abs(y-ym)/ym),(h,px,py)=>{const d=Math.abs(h.u-ym);if(d<.32&&h.v<rr*(1-d/ym)-3)return d<.05?[120,90,60]:[70,52,36];return cl(.74)(h,px,py)}));
   f.push(SL(rr+k*ym,0,-k,(x,y)=>y>=ym&&y<=b+ov&&x>=-ov&&x<=a+ov,(h,px,py)=>cl(1)({u:h.u,v:h.v},px,py)));
@@ -203,7 +214,7 @@ function houseModel(o,season){
     return(h,px,py)=>{
       const s=distFn(h),row=Math.floor(s*5),n=1+(ih(px,py)-.5)*.12;let c=rc;
       if(o.roof==="thatch"){c=mul(c,.86+ih(px,Math.floor(py/2))*.26);if(row%2===0&&ih(px*7,py)<.3)c=mul(c,.82)}else c=mul(c,(row&1)?1:.88);if(s<.14)c=mul(c,1.16);
-      if(snow){const f=clamp(.95-(s/(span+ov))*.45,0,1);if(ih(px*3,py*5)<f)c=mix(c,SNOW,.9)}
+      if(snow)c=snowOn(c,s/(span+ov),px,py,shade);
       return mul(c,shade*n);
     };
   }
@@ -272,7 +283,7 @@ function millModel(o,season){
   const TX={hit(x0,y0){const den=1-8*sl;const t=(cx+hw0-x0)/den,z=8*t,y=y0+t;if(z<0||z>H)return null;if(Math.abs(y-cy)>hw(z))return null;return{t,u:y,v:z,z}},col:col(.74,false)};
   const TY={hit(x0,y0){const den=1-8*sl;const t=(cy+hw0-y0)/den,z=8*t,x=x0+t;if(z<0||z>H)return null;if(Math.abs(x-cx)>hw(z))return null;return{t,u:x,v:z,z}},col:col(1,true)};
   const hwr=hw1+.28,A=H+rr,Z0=H-1.2,kk=(A-Z0)/hwr;
-  const rcol=(sh,dist)=>(h,px,py)=>{const s=dist(h),row=Math.floor(s*4);let c=mul(rc,(row&1)?1:.88);if(s<.2)c=mul(c,1.15);if(snow&&ih(px*3,py*5)<.75-s*.4)c=mix(c,SNOW,.9);return mul(c,sh*(1+(ih(px,py)-.5)*.12))};
+  const rcol=(sh,dist)=>(h,px,py)=>{const s=dist(h),row=Math.floor(s*4);let c=mul(rc,(row&1)?1:.88);if(s<.2)c=mul(c,1.15);if(snow)c=snowOn(c,s/hwr,px,py,sh);return mul(c,sh*(1+(ih(px,py)-.5)*.12))};
   const faces=[TX,TY,
     SL(A+kk*cx/1,-kk/1*0+0,0,()=>false,()=>null)];
   faces.length=2;
@@ -298,7 +309,7 @@ function spire(o,season){
     for(const zz of [H*.35,H*.7])box(.12,w-.3,w-.12,w-.12,zz,zz+.8,()=>[96,66,40],()=>[120,84,52],()=>[130,92,58]).forEach(q=>f.push(q));
     f.push(XP(w-.05,.05,w-.05,H+1,H+5,(h,px,py)=>mul([140,100,62],.74*(Math.floor(h.u*4)%2?1:.9))),YP(w-.05,.05,w-.05,H+1,H+5,(h,px,py)=>mul([140,100,62],Math.floor(h.u*4)%2?1:.9)))}
   const Z=o.legs?H+5:H,hw=w/2+.15,A=Z+rr,kk=rr/hw;
-  const rcol=(sh,dist)=>(h,px,py)=>{const s=dist(h),row=Math.floor(s*4);let c=o.roof==="thatch"?mul(rc,.86+ih(px,Math.floor(py/2))*.26):mul(rc,(row&1)?1:.88);if(snow&&ih(px*3,py*5)<.75-s*.3)c=mix(c,SNOW,.9);return mul(c,sh*(1+(ih(px,py)-.5)*.12))};
+  const rcol=(sh,dist)=>(h,px,py)=>{const s=dist(h),row=Math.floor(s*4);let c=o.roof==="thatch"?mul(rc,.86+ih(px,Math.floor(py/2))*.26):mul(rc,(row&1)?1:.88);if(snow)c=snowOn(c,s/hw,px,py,sh);return mul(c,sh*(1+(ih(px,py)-.5)*.12))};
   f.push(SL(A+kk*cx,-kk,0,(x,y)=>x-cx>=Math.abs(y-cy)&&x-cx<=hw,rcol(.8,h=>h.u-cx)));
   f.push(SL(A+kk*cy,0,-kk,(x,y)=>y-cy>=Math.abs(x-cx)&&y-cy<=hw,rcol(1,h=>h.v-cy)));
   f.push(SL(A-kk*cx,kk,0,(x,y)=>cx-x>=Math.abs(y-cy)&&cx-x<=hw,rcol(.6,h=>cx-h.u)));
@@ -384,6 +395,35 @@ export function buildSprites(season){
     wood:[1,2,3].map(woodpile),stone:[1,2,3].map(stoneheap),food:[0,1,2].map(baskets),bld:buildingSprites(season)};
   const m=document.createElement("canvas");m.width=o.wagon.w;m.height=o.wagon.h;const mx=m.getContext("2d");mx.translate(m.width,0);mx.scale(-1,1);mx.drawImage(o.wagon.canvas,0,0);
   o.wagonM={canvas:m,ax:o.wagon.w-o.wagon.ax,ay:o.wagon.ay,w:o.wagon.w,h:o.wagon.h};
+  o.sh=buildingShadows(season);o.xmas=xmasTree(season);
+  // everything that stands on the map in great numbers shares one sheet, so the phone draws a whole forest without switching pictures
+  const many=[...o.spruce,...o.oak,...o.birch,...o.maple,...o.willow,...o.larch,...o.dwarf,...o.bush,...o.bushBare,...o.mush,...o.mushBare,...o.reed,...o.reedBare,...o.rock,...o.bigRock,...o.bld.sapling,o.stump].sort((a,b)=>b.h-a.h);
+  let X=0,Y=0,rh=0;for(const s of many){if(X+s.w+1>512){X=0;Y+=rh+1;rh=0}s.u=X;s.v=Y;X+=s.w+1;rh=Math.max(rh,s.h)}
+  const at=document.createElement("canvas");at.width=512;at.height=Y+rh;const ax=at.getContext("2d");for(const s of many){ax.drawImage(s.canvas,s.u,s.v);s.at=at}
   cache[season]=o;return o;
 }
 export { mix };
+
+// ---- shadows on the ground: the outline of a building thrown to the right, away from the light (one soft tone, pixel edges) ----
+// pts: [x, y, z] corners of the building in tiles and screen pixels of height
+export function shadowOf(pts,snow){
+  const K=.045,P=[];for(const [x,y,z] of pts){P.push([(x-y)*8,(x+y)*4]);const X=x+z*K*1.0,Y=y-z*K*.55;P.push([(X-Y)*8,(X+Y)*4])}
+  P.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]),H=[];
+  for(const L of [P,P.slice().reverse()]){const h=[];for(const p of L){while(h.length>1&&cr(h[h.length-2],h[h.length-1],p)<=0)h.pop();h.push(p)}h.pop();H.push(...h)}
+  const x0=Math.floor(Math.min(...H.map(p=>p[0])))-1,x1=Math.ceil(Math.max(...H.map(p=>p[0])))+1,y0=Math.floor(Math.min(...H.map(p=>p[1])))-1,y1=Math.ceil(Math.max(...H.map(p=>p[1])))+1,w=x1-x0,h=y1-y0,S=canvasOf(w,h);
+  const c=snow?[54,74,120]:[14,22,30];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const q=[x0+x+.5,y0+y+.5];let inn=true;for(let i=0;i<H.length&&inn;i++)if(cr(H[i],H[(i+1)%H.length],q)<0)inn=false;if(inn)put(S.img,w,x,y,c,255)}
+  S.x.putImageData(S.img,0,0);return{canvas:S.c,ax:-x0,ay:-y0,w,h}
+}
+export function buildingShadows(season){
+  const o={},sn=PAL[season].snow,bx=(a,b,z,x=0,y=0)=>[[x,y,z],[x+a,y,z],[x,y+b,z],[x+a,y+b,z]];
+  for(const k in MODELS){const m=MODELS[k],t=m.H+m.rr,rg=m.ridge==="x"?[[0,m.b/2,t],[m.a,m.b/2,t]]:[[m.a/2,0,t],[m.a/2,m.b,t]];o[k]=shadowOf([...bx(m.a,m.b,m.H),...rg],sn)}
+  o.mill=shadowOf([...bx(2.7,2.7,0,.15,.15),...bx(1.6,1.6,30,.7,.7),[1.5,1.5,42]],sn);
+  o.tower=shadowOf([...bx(2,2,22),[1,1,32]],sn);o.belfry=shadowOf([...bx(2,2,34),[1,1,45]],sn);o.belltower=shadowOf([...bx(1.3,1.3,30),[.65,.65,42]],sn);
+  o.statue=shadowOf([...bx(2,2,4),...bx(.8,.8,27,.6,.6)],sn);o.tent=shadowOf([...bx(2.6,2.1,0),[0,1.05,13],[2.6,1.05,13]],sn);o.well=shadowOf(bx(1.4,1.4,16),sn);
+  return o;
+}
+// ---- the village Christmas tree (December and the first days of January) ----
+export function xmasTree(season){const s=spruce(1.75,1,season),x=s.canvas.getContext("2d"),d=x.getImageData(0,0,s.w,s.h).data;s.lights=[];
+  for(let y=6;y<s.h-8;y+=4){const row=[];for(let q=0;q<s.w;q++)if(d[(y*s.w+q)*4+3]===255)row.push(q);if(row.length<3)continue;for(let q=row[0]+1+((y/4)%2)*2;q<row[row.length-1];q+=4)s.lights.push([q,y+(((q-row[0])/5)|0)%2])}
+  s.star=[(s.w>>1),0];return s}
