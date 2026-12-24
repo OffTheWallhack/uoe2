@@ -25,8 +25,13 @@ const EMPTY_LAND = new Map();
 const LOGS_OF = { willow: 2, birch: 2, dwarf: 1 }; // logs a full-grown tree gives, by kind (everything else gives 3)
 let OVER = new Map(), ROAD = new Map(), ACTIVE = null; // ROAD: tile -> 1 gravel, 2 cobbled main road
 export const okey = (x, y) => Math.floor(x) + ":" + Math.floor(y);
-export const overAt = (x, y) => OVER.size ? OVER.get(okey(x, y)) : undefined;
-export const isRoad = (x, y) => ROAD.size > 0 ? (ROAD.get(okey(x, y)) || 0) : 0;
+// fast tile key: a small whole number instead of a string (unique within 32,768 tiles). Used by every map that is looked up all the time.
+const nk = (x, y) => ((Math.floor(x) & 0x7fff) << 15) | (Math.floor(y) & 0x7fff);
+const nkOf = k => { const i = k.indexOf(":"); return nk(+k.slice(0, i), +k.slice(i + 1)); };
+let ROADN = new Map(); // the same roads as ROAD under fast keys
+const setRoad = (k, v) => { ROAD.set(k, v); ROADN.set(nkOf(k), v); }, delRoad = k => { ROAD.delete(k); ROADN.delete(nkOf(k)); };
+export const overAt = (x, y) => OVER.size ? OVER.get(nk(x, y)) : undefined;
+export const isRoad = (x, y) => ROADN.size > 0 ? (ROADN.get(nk(x, y)) || 0) : 0;
 // ---------- islands (only far out in the deep sea) ----------
 const ISL = 48; let ISLC = new Map(), ISLX = -1;
 function islandOf(cx, cy) {
@@ -43,8 +48,13 @@ function islandOf(cx, cy) {
 }
 export const islandIn = islandOf;
 // the same spot is asked about many times in a row (water, height, river, slope), so the last answers are remembered
-const EC_N = 1 << 14, ECx = new Float64Array(EC_N).fill(NaN), ECy = new Float64Array(EC_N), ECv = new Float64Array(EC_N);
-export function resetElevCache() { ECx.fill(NaN); }
+const EC_N = 1 << 15, ECx = new Float64Array(EC_N).fill(NaN), ECy = new Float64Array(EC_N), ECv = new Float64Array(EC_N);
+// the same trick for "is this spot in a river" and for the finished ground height
+const RCx = new Float64Array(EC_N).fill(NaN), RCy = new Float64Array(EC_N), RCv = new Uint8Array(EC_N);
+const GCx = new Float64Array(EC_N).fill(NaN), GCy = new Float64Array(EC_N), GCv = new Float64Array(EC_N);
+export function resetElevCache() { ECx.fill(NaN); RCx.fill(NaN); GCx.fill(NaN); }
+const echash = (x, y) => (Math.imul((x * 8) | 0, 73856093) ^ Math.imul((y * 8) | 0, 19349663)) & (EC_N - 1);
+function inRiver(x, y) { const h = echash(x, y); if (RCx[h] === x && RCy[h] === y) return RCv[h] === 1; const v = riverD(x, y) < riverW(x, y); RCx[h] = x; RCy[h] = y; RCv[h] = v ? 1 : 0; return v; }
 export function elev(x, y) {
   const h = (Math.imul((x * 8) | 0, 73856093) ^ Math.imul((y * 8) | 0, 19349663)) & (EC_N - 1);
   if (ECx[h] === x && ECy[h] === y) return ECv[h];
@@ -151,20 +161,24 @@ export function riverD(x, y) {
   return d;
 }
 export const riverW = (x, y) => { const u = x * DX + y * DY, w0 = .55 + clamp((u - 4) * .025, 0, .8); return GVN >= 3 ? Math.max(w0, .9 + 3.4 * clamp((vn(x + 200, y - 900, 380) - .3) * 2.5, 0, 1)) : w0; };
-export const isRiver = (x, y) => riverD(x, y) < riverW(x, y) && elev(x, y) >= SEA && !(OVER.size && OVER.has(okey(x, y)));
+export const isRiver = (x, y) => elev(x, y) >= SEA && inRiver(x, y) && !(OVER.size && OVER.has(nk(x, y)));
 // alpine band: dwarf pine (kosodrevina) and mountain meadow
 export const alpineV = h => h >= 20 && h < 38;
 // ground height in screen pixels (0 = water level). Cliffy areas get sharp terraces.
 export function heightAt(x, y) {
-  if (OVER.size) { const o = OVER.get(okey(x, y)); if (o) return o.k === "f" ? 2 : o.z; }
+  if (OVER.size) { const o = OVER.get(nk(x, y)); if (o) return o.k === "f" ? 2 : o.z; }
+  const h = echash(x, y); if (GCx[h] === x && GCy[h] === y) return GCv[h];
+  const v = groundAt(x, y); GCx[h] = x; GCy[h] = y; GCv[h] = v; return v;
+}
+function groundAt(x, y) {
   const e = elev(x, y); if (e < SEA) return 0;
   const sharp = clamp((cliffV(x, y) - .47) / .18, 0, 1) * clamp(Math.hypot(x, y) / 14 - .5, 0, 1);
   const v = (e - SEA) * 80 + sharp * 5, q = v / 6, fl = Math.floor(q), f = q - fl, w = .5 - .48 * sharp, s = clamp((f - (.5 - w)) / (2 * w), 0, 1);
   return (fl + s * s * (3 - 2 * s)) * 6;
 }
-export const lakeV = (x, y) => { if (OVER.size) { const o = OVER.get(okey(x, y)); if (o && o.k === "f") return .58; } return .7 + (SEA - elev(x, y)) * 2; };
-export const isWater = (x, y) => { if (OVER.size) { const o = OVER.get(okey(x, y)); if (o && o.k === "f") return false; } return elev(x, y) < SEA; };
-export const wet = (x, y) => (OVER.size && OVER.has(okey(x, y))) ? false : (elev(x, y) < SEA || riverD(x, y) < riverW(x, y));
+export const lakeV = (x, y) => { if (OVER.size) { const o = OVER.get(nk(x, y)); if (o && o.k === "f") return .58; } return .7 + (SEA - elev(x, y)) * 2; };
+export const isWater = (x, y) => { if (OVER.size) { const o = OVER.get(nk(x, y)); if (o && o.k === "f") return false; } return elev(x, y) < SEA; };
+export const wet = (x, y) => (OVER.size && OVER.has(nk(x, y))) ? false : (elev(x, y) < SEA || inRiver(x, y));
 export const steep = (x0, y0, x1, y1) => Math.abs(heightAt(x1, y1) - heightAt(x0, y0)) > 3.6;
 export const fdV = (x, y) => (GVN >= 3 ? vn(x + 200, y + 200, 26) * .65 + vn(x, y + 77, 5) * .35 : vn(x + 200, y + 200, 11) * .65 + vn(x, y + 77, 4) * .35) - Math.max(0, 1 - Math.hypot(x, y) / 10) * .45;
 export const lfV = (x, y) => vn(x + 40, y + 40, 5) * .6 + vn(x, y, 1.7) * .4;
@@ -277,8 +291,8 @@ export function wrap(S) {
   const R = mkRng(S.seed + 3), ex = S.entry ? S.entry.x : 0, ey = S.entry ? S.entry.y : 0;
   if (S.entry) { const L = Math.hypot(ex, ey), nx = ey / L, ny = -ex / L; for (let t = 0; t <= 1; t += .4 / L) { const o = Math.sin(t * Math.PI) * Math.sin(t * 7 + S.seed % 7) * 2.4; W.trail.push({ x: ex * (1 - t) + nx * o, y: ey * (1 - t) + ny * o }); } }
   // rebuild occupancy and the changed land
-  W.over = OVER = new Map(); W.road = ROAD = new Map(); W.sx = SX; W.sy = SY; W.gvn = GVN; W.dx = DX; W.dy = DY; ACTIVE = W; S.wonders = S.wonders || []; S.boats = S.boats || []; S.boatT = S.boatT || 0; S.treasures = S.treasures || []; S.price = S.price || { food: 1, wood: 1, stone: 1 }; S.trade = S.trade || { n: 0, coins: 0, tax: 0, vol: { food: 0, wood: 0, stone: 0 } }; S.pact = S.pact || {}; S.marketT = S.marketT || 60; S.tradeT = S.tradeT || 120; S.over = S.over || {}; S.road = S.road || []; S.road2 = S.road2 || []; S.wade = S.wade || {}; S.sheep = S.sheep || [];
-  for (const k in S.over) OVER.set(k, S.over[k]); for (const k of S.road) ROAD.set(k, 1); for (const k of S.road2) ROAD.set(k, 2); if (!S.rv) { S.rv = 1; thinRoads(S); }
+  W.over = OVER = new Map(); W.road = ROAD = new Map(); W.roadN = ROADN = new Map(); W.sx = SX; W.sy = SY; W.gvn = GVN; W.dx = DX; W.dy = DY; ACTIVE = W; S.wonders = S.wonders || []; S.boats = S.boats || []; S.boatT = S.boatT || 0; S.treasures = S.treasures || []; S.price = S.price || { food: 1, wood: 1, stone: 1 }; S.trade = S.trade || { n: 0, coins: 0, tax: 0, vol: { food: 0, wood: 0, stone: 0 } }; S.pact = S.pact || {}; S.marketT = S.marketT || 60; S.tradeT = S.tradeT || 120; S.over = S.over || {}; S.road = S.road || []; S.road2 = S.road2 || []; S.wade = S.wade || {}; S.sheep = S.sheep || [];
+  for (const k in S.over) OVER.set(nkOf(k), S.over[k]); for (const k of S.road) setRoad(k, 1); for (const k of S.road2) setRoad(k, 2); if (!S.rv) { S.rv = 1; thinRoads(S); }
   // settlements (older saves had only the first village)
   if (!S.towns) { S.towns = []; const cm = S.b.find(b => b.type === "camp"); if (cm) S.towns.push({ id: 1, name: TOWN_NAMES[S.seed % TOWN_NAMES.length], hall: cm.id, x: cm.x + 1.5, y: cm.y + 1.5, at: 0 }); }
   for (const b of S.b) if (!b.town && S.towns.length) b.town = townAt(S, b.x + b.a / 2, b.y + b.b / 2).id;
@@ -291,8 +305,11 @@ export function wrap(S) {
 export const ckey = (cx, cy) => cx + "," + cy;
 export function chunkAt(W, x, y, create) { const cx = Math.floor(x / C), cy = Math.floor(y / C); return getChunk(W, cx, cy, create); }
 export function getChunk(W, cx, cy, create) {
-  const k = ckey(cx, cy); let ch = W.chunks.get(k);
-  if (!ch && create) { const keep = OVER; OVER = EMPTY_LAND; try { ch = genChunk(W, cx, cy); } finally { OVER = keep; } W.chunks.set(k, ch); W.newChunks.push(ch); } // a chunk is made from the bare land only, never from what villagers built, so it is the same whenever it is made
+  const N = W.cn || (W.cn = new Map()), kn = ((cx & 0x7fff) << 15) | (cy & 0x7fff); let ch = W.lc;
+  if (ch && ch.cx === cx && ch.cy === cy) return ch; // most questions are about the same chunk as the last one
+  ch = N.get(kn); if (ch) { W.lc = ch; return ch; }
+  const k = ckey(cx, cy);
+  if (!ch && create) { const keep = OVER; OVER = EMPTY_LAND; try { ch = genChunk(W, cx, cy); } finally { OVER = keep; } W.chunks.set(k, ch); N.set(kn, ch); W.newChunks.push(ch); } // a chunk is made from the bare land only, never from what villagers built, so it is the same whenever it is made
   return ch;
 }
 function genChunk(W, cx, cy) {
@@ -374,12 +391,13 @@ function stampChunk(ch, x, y, r, w) {
 }
 // ---------- wear (footpaths) ----------
 export function wearAt(W, x, y) { const ch = chunkAt(W, x, y, false); if (!ch) return 0; const i = Math.floor((x - ch.x0) * 4), j = Math.floor((y - ch.y0) * 4); return (ch.wear[j * C4 + i] || 0) / WK; }
+const WBK = Uint8Array.from({ length: 65536 }, (_, o) => (o / WK * 14) | 0); // how trodden a spot looks (15 steps)
 export function addWear(W, x, y, amt) {
   const gx = x * 4, gy = y * 4; let formed = false;
   for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
     const sx = Math.floor(gx) + i, sy = Math.floor(gy) + j, d = Math.hypot(sx + .5 - gx, sy + .5 - gy) / 4, v = 1 - d / .4; if (v <= 0) continue;
     const ch = getChunk(W, Math.floor(sx / C4), Math.floor(sy / C4), true), li = sx - ch.cx * C4, lj = sy - ch.cy * C4, k = lj * C4 + li;
-    const o = ch.wear[k] / WK, n = Math.min(1.4, o + amt * v); ch.wear[k] = Math.round(n * WK); ch.worn = true;
+    const o = ch.wear[k] / WK, n = Math.min(1.4, o + amt * v); const raw = Math.round(n * WK); if (raw && !ch.wear[k] && ch.wl) ch.wl.push(k); ch.wear[k] = raw;
     if (Math.floor(o * 14) !== Math.floor(n * 14)) W.dirtyGround.push(ch, k);
     if (o < .8 && n >= .8) formed = true;
   }
@@ -389,10 +407,15 @@ export function addWear(W, x, y, amt) {
 export function hidden(W, x, y) { const ch = chunkAt(W, x, y, false); if (!ch) return true; return ch.fog[(Math.floor(y) - ch.y0) * C + (Math.floor(x) - ch.x0)] === 1; }
 export function reveal(W, cx, cy, r) {
   let ch0 = false;
-  for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
-    if (Math.hypot(x + .5 - cx, y + .5 - cy) > r) continue;
-    const ch = chunkAt(W, x, y, true), k = (y - ch.y0) * C + (x - ch.x0);
-    if (ch.fog[k]) { ch.fog[k] = 0; ch0 = true; ch.fogDirty = true; }
+  const r2 = r * r, xa = Math.floor(cx - r), xb = Math.ceil(cx + r);
+  for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) {
+    const dy = y + .5 - cy, w2 = r2 - dy * dy; if (w2 < 0) continue;
+    let ch = null, o = 0, x1 = -1e9;
+    for (let x = xa; x <= xb; x++) {
+      const dx = x + .5 - cx; if (dx * dx > w2) continue;
+      if (!ch || x >= x1) { ch = chunkAt(W, x, y, true); o = (y - ch.y0) * C - ch.x0; x1 = ch.x0 + C; }
+      if (ch.fog[o + x]) { ch.fog[o + x] = 0; ch0 = true; ch.fogDirty = true; }
+    }
   }
   if (ch0) { // keep a ring of generated chunks around everything explored
     const a = Math.floor((cx - r) / C) - 1, b = Math.floor((cx + r) / C) + 1, c = Math.floor((cy - r) / C) - 1, d = Math.floor((cy + r) / C) + 1;
@@ -402,7 +425,7 @@ export function reveal(W, cx, cy, r) {
   return ch0;
 }
 // ---------- occupancy ----------
-const tkey = (x, y) => x + ":" + y;
+const tkey = (x, y) => ((x & 0x7fff) << 15) | (y & 0x7fff);
 const QUART = [[.2, .2], [.8, .2], [.2, .8], [.8, .8]];
 function occupy(W, b, on) { for (let y = Math.floor(b.y); y < Math.ceil(b.y + b.b); y++) for (let x = Math.floor(b.x); x < Math.ceil(b.x + b.a); x++) { if (on) W.occ.set(tkey(x, y), b); else W.occ.delete(tkey(x, y)); } }
 export const occAt = (W, x, y) => W.occ.get(tkey(Math.floor(x), Math.floor(y)));
@@ -483,7 +506,7 @@ export function addBuilding(W, type, x, y, by, sh) {
   W.events.push({ k: "build", b });
   return b;
 }
-function markChunk(W, ch) { ch.ovDirty = true; ch.touched = true; }
+function markChunk(W, ch) { ch.ovDirty = true; ch.act = 1; ch.touched = true; }
 // ---------- time ----------
 const fmtCache = new Map();
 export function clockOf(S, tick) {
@@ -587,6 +610,8 @@ function pickNear(W, x, y, r, list, ok, k) {
 }
 const ref = (list, ch, o) => ({ l: list, c: ch.k, i: o.i });
 function deref(W, r) { if (!r) return null; if (r.b) return W.S.b.find(b => b.id === r.b) || null; const ch = W.chunks.get(r.c); return ch ? ch[r.l][r.i] : null; }
+let busyRefs = [], busyReady = false; // what the villagers held when this step began; turned into keys only if somebody looks for work
+const busyHas = r => { if (!busyReady) { busyReady = true; for (const q of busyRefs) busy.set(bkey(q), 1); } return busy.get(bkey(r)); };
 const busy = new Map(); // runtime reservation counts, rebuilt each step
 const bkey = r => r ? (r.b ? "b" + r.b : r.l + r.c + ":" + r.i) : "";
 // ---------- villager brain ----------
@@ -662,7 +687,7 @@ function pickJob(W, p, H) {
   // a full storehouse does not stop the work: the surplus is sold for coins, but people prefer to gather what is running low
   if (role !== "build" && role !== "scout" && R[role] >= cap) { const alt = KINDS.filter(k => R[k] < cap * .8); if (alt.length && rnd(W) < .6) role = alt[(rnd(W) * alt.length) | 0]; }
   let job = null, obj = null, tx = 0, ty = 0;
-  const free = r => !busy.get(bkey(r)), myWork = p.work ? S.b.find(q => q.id === p.work && q.done) : null;
+  const free = r => !busyHas(r), myWork = p.work ? S.b.find(q => q.id === p.work && q.done) : null;
   // visits between settlements: people carry news and bundles, and the walking makes roads
   if (S.towns.length > 1 && rnd(W) < .05 && !p.carry) {
     const others = S.towns.filter(t => t.id !== tw.id), ot = others[(rnd(W) * others.length) | 0];
@@ -763,7 +788,7 @@ function pickJob(W, p, H) {
     if (benches.length && rnd(W) < .4) { const bb = benches[(rnd(W) * benches.length) | 0]; job = "rest"; tx = bb.x + .5; ty = bb.y + 1.1; p.benchSit = true; }
     else { const a = rnd(W) * 6.3, d = 1.5 + rnd(W) * 2.5; job = "rest"; tx = home.x + Math.cos(a) * d; ty = home.y + Math.sin(a) * d + 2; p.benchSit = false; }
   }
-  p.job = job; p.obj = obj; if (obj) busy.set(bkey(obj), 1); p.tx = tx; p.ty = ty; p.state = "go";
+  p.job = job; p.obj = obj; if (obj) { if (busyReady) busy.set(bkey(obj), 1); else busyRefs.push(obj); } p.tx = tx; p.ty = ty; p.state = "go";
   p.act = { chore: "Going to tidy up", fetch: "Fetching materials for a building", construct: "Building", sow: "Plowing and sowing the field", harvest: "Harvesting", wood: "Going to chop wood", stone: "Going to break stone", berries: "Going to pick berries", fish: "Going fishing", scout: "Exploring the land", rest: "Taking a break", plant: "Going to plant a young tree", tend: "Going to tend the sheep", honey: "Going to the beehives", visit: "Walking to " + (p.visitTo || "the other village") + " with a bundle", quarry: "Going to the quarry", craftin: "Fetching " + (GOOD_NAME[p.fetchK] || "").toLowerCase() + " for the workshop", craft: "Going to work at the " + (TYPES[(S.b.find(q => q.id === p.work) || {}).type] || {}).name, craftout: "Collecting the finished goods", sell: "Taking goods to the market", mend: "Fetching timber and stone for repairs" }[job];
 }
 // the watchman's next stop: the door of some house or the fire of his village
@@ -815,28 +840,38 @@ function lineBad(x0, y0, x1, y1) {
 }
 // is the straight stretch clear with a little room to the sides (so the smoothed route does not scrape the shore)?
 function lineClear(x0, y0, x1, y1) {
-  const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.ceil(L / .6)), nx = -(y1 - y0) / (L || 1) * .5, ny = (x1 - x0) / (L || 1) * .5; let ph = heightAt(x0, y0);
+  const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.ceil(L / .6)), nx = -(y1 - y0) / (L || 1) * .5, ny = (x1 - x0) / (L || 1) * .5;
+  for (let k = 6; k <= n; k += 6) if (isWater(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n)) return false; // a quick look first: most blocked lines cross open water
+  let ph = heightAt(x0, y0);
   for (let k = 1; k <= n; k++) { const x = x0 + (x1 - x0) * k / n, y = y0 + (y1 - y0) * k / n; if (isWater(x, y) || isWater(x + nx, y + ny) || isWater(x - nx, y - ny)) return false; const h = heightAt(x, y); if (Math.abs(h - ph) > 3.6) return false; ph = h; }
   return true;
 }
 // returns { pts } (waypoints, the last one is the goal), { fail: "unreach" } when the whole reachable land was searched, or { fail: "cap" }
+const RF = { gs: new Float32Array(90001), par: new Int32Array(90001), st: new Uint8Array(90001), wk: new Uint8Array(90001), hh: new Float32Array(90001), hf: new Float64Array(16384), hi: new Int32Array(16384) }; // scratch space, reused by every search
 function findRoute(W, x0, y0, x1, y1) {
   const S = W.S, D = Math.hypot(x1 - x0, y1 - y0), s = D < 50 ? 1 : D < 130 ? 2 : D < 300 ? 4 : 6, mg = 30 + D * .35;
   const xa = Math.min(x0, x1) - mg, ya = Math.min(y0, y1) - mg, nw = Math.ceil((Math.max(x0, x1) + mg - xa) / s) + 1, nh = Math.ceil((Math.max(y0, y1) + mg - ya) / s) + 1;
   if (nw * nh > 90000) return { fail: "cap" };
-  const N = nw * nh, gs = new Float32Array(N).fill(1e9), par = new Int32Array(N).fill(-1), st = new Uint8Array(N), wk = new Uint8Array(N), hh = new Float32Array(N);
+  const N = nw * nh, gs = RF.gs, par = RF.par, st = RF.st, wk = RF.wk, hh = RF.hh; gs.fill(1e9, 0, N); par.fill(-1, 0, N); st.fill(0, 0, N); wk.fill(0, 0, N);
   const wx = i => xa + (i % nw) * s, wy = i => ya + Math.floor(i / nw) * s;
   const fh = S.towns.filter(t => Math.hypot(t.x - x0, t.y - y0) > 14 && Math.hypot(t.x - x1, t.y - y1) > 14);
   const cell = i => { let v = wk[i]; if (v) return v; const x = wx(i), y = wy(i); hh[i] = heightAt(x, y); if (isWater(x, y)) v = 2; else if (isRiver(x, y)) v = 3; else { v = 1; const rl = isRoad(x, y); if (rl) v = 4; else { const o = occAt(W, x, y); if (o && !TYPES[o.type].field && o.type !== "bridge") v = 5; else if (wearAt(W, x, y) > .45) v = 7; } for (const t of fh) if (Math.abs(t.x - x) < 11 && Math.abs(t.y - y) < 11 && Math.hypot(t.x - x, t.y - y) < 11) { v = v === 4 ? 4 : 6; break; } } wk[i] = v; return v; };
   const mult = v => v === 3 ? 3 : v === 4 ? .6 : v === 5 ? 6 : v === 6 ? 5 : v === 7 ? .75 : 1;
   const sc = Math.max(0, Math.min(nw - 1, Math.round((x0 - xa) / s))), sr = Math.max(0, Math.min(nh - 1, Math.round((y0 - ya) / s))), gc = Math.max(0, Math.min(nw - 1, Math.round((x1 - xa) / s))), gr = Math.max(0, Math.min(nh - 1, Math.round((y1 - ya) / s)));
   const si = sr * nw + sc, gi = gr * nw + gc, hf = i => { const dx = Math.abs(i % nw - gc), dy = Math.abs(Math.floor(i / nw) - gr); return (Math.max(dx, dy) + .4142 * Math.min(dx, dy)) * s; };
-  // binary heap of [f, idx]
-  const hp = []; const push = (f, i) => { hp.push([f, i]); let c = hp.length - 1; while (c > 0) { const q = (c - 1) >> 1; if (hp[q][0] <= hp[c][0]) break; const t = hp[q]; hp[q] = hp[c]; hp[c] = t; c = q; } };
-  const pop = () => { const top = hp[0], last = hp.pop(); if (hp.length) { hp[0] = last; let c = 0; for (;;) { let l = c * 2 + 1, r = l + 1, m = c; if (l < hp.length && hp[l][0] < hp[m][0]) m = l; if (r < hp.length && hp[r][0] < hp[m][0]) m = r; if (m === c) break; const t = hp[m]; hp[m] = hp[c]; hp[c] = t; c = m; } } return top; };
+  // binary heap in two flat arrays (no garbage to collect)
+  let hf_ = RF.hf, hi = RF.hi, hn = 0;
+  const push = (f, i) => {
+    if (hn >= hf_.length) { const a = new Float64Array(hn * 2), b = new Int32Array(hn * 2); a.set(hf_); b.set(hi); hf_ = RF.hf = a; hi = RF.hi = b; }
+    let c = hn++; while (c > 0) { const q = (c - 1) >> 1; if (hf_[q] <= f) break; hf_[c] = hf_[q]; hi[c] = hi[q]; c = q; } hf_[c] = f; hi[c] = i;
+  };
+  const pop = () => {
+    const top = hi[0]; hn--; if (hn > 0) { const f = hf_[hn], i = hi[hn]; let c = 0; for (;;) { const l = c * 2 + 1, r = l + 1; let m = c, mf = f; if (l < hn && hf_[l] < mf) { m = l; mf = hf_[l]; } if (r < hn && hf_[r] < mf) m = r; if (m === c) break; hf_[c] = hf_[m]; hi[c] = hi[m]; c = m; } hf_[c] = f; hi[c] = i; }
+    return top;
+  };
   cell(si); gs[si] = 0; push(hf(si), si); let pops = 0, found = -1; const rch = s * 1.45;
-  while (hp.length) {
-    const [, i] = pop(); if (st[i] === 2) continue; st[i] = 2;
+  while (hn > 0) {
+    const i = pop(); if (st[i] === 2) continue; st[i] = 2;
     if (Math.hypot(wx(i) - x1, wy(i) - y1) <= rch && cell(i) !== 2) { found = i; break; }
     if (++pops > 32000) return { fail: "cap" };
     const ci = i % nw, cj = Math.floor(i / nw);
@@ -894,6 +929,7 @@ function walk(W, p, spd) {
   if (inR && W.S.phase === "settled" && !p.trek) { const k = okey(p.x, p.y); W.S.wade[k] = (W.S.wade[k] || 0) + (p.trade || p.job === "visit" || p.state === "pioneer" ? 3 : 1); }
   return false;
 }
+const AT_SPOT = new Set(["rest", "scout", "construct", "sow", "harvest", "tend", "visit", "trade"]);
 function updatePerson(W, p, H) {
   const S = W.S, cm = camp(W);
   p.moving = false;
@@ -907,7 +943,7 @@ function updatePerson(W, p, H) {
     case "idle": case "wait": p.t -= DT; if (p.t <= 0) think(W, p, H); break;
     case "go": {
       if (p.job === "visit" || p.job === "trade") { p.goT = (p.goT || 0) + DT; if (p.goT > 1800) { p.goT = 0; p.pack = false; if (p.trade) tradeAbort(W, p); p.state = "idle"; p.t = 1; break; } }
-      const near = !["rest", "scout", "construct", "sow", "harvest", "tend", "visit", "trade"].includes(p.job) && Math.hypot(p.tx - p.x, p.ty - p.y) < .6;
+      const near = !AT_SPOT.has(p.job) && Math.hypot(p.tx - p.x, p.ty - p.y) < .6;
       if (walk(W, p, spd) || near) {
         if (p.job === "craftin") { const b = deref(W, p.obj), k = p.fetchK, rc = b && RECIPES[TYPES[b.type].craft], SR = b ? townRes(S, b.town) : S.res; if (b && rc && (SR[k] || 0) >= 1) { const n = Math.min(rc.in[k] * 2, Math.floor(SR[k])); SR[k] -= n; p.carry = { type: k, amt: n, shop: b.id }; } p.obj = null; p.state = "idle"; p.t = .3; break; }
         if (p.job === "sell") { const b = deref(W, p.obj), mj = p.mk, SR = b ? townRes(S, b.town) : S.res; if (b && mj && (SR[mj.k] || 0) >= 1) { const n = Math.min(mj.amt, Math.floor(SR[mj.k])); SR[mj.k] -= n; if (b.sellQ && b.sellQ[mj.k]) b.sellQ[mj.k] = Math.max(0, b.sellQ[mj.k] - n); p.carry = { type: mj.k, amt: n, shop: b.id }; } p.mk = null; p.obj = null; p.state = "idle"; p.t = .3; break; }
@@ -954,14 +990,14 @@ function updatePerson(W, p, H) {
 }
 function finishWork(W, p) {
   const S = W.S, j = p.job, o = deref(W, p.obj); p.obj = null;
-  if (j === "wood" && o && !o.felled) { o.logs--; p.carry = { type: "wood", amt: 2 }; if (o.logs <= 0) { o.felled = true; o.regrow = 3600; const ch = W.chunks.get(o._k); if (ch) ch.ovDirty = true; } }
-  else if (j === "stone" && o && o.stone > 0) { o.stone--; p.carry = { type: "stone", amt: 1 }; if (o.stone <= 0) { o.regrow = o.big ? 57600 : 36000; const ch = W.chunks.get(o._k); if (ch) ch.ovDirty = true; } }
-  else if (j === "berries" && o && o.berries > 0) { o.berries--; p.carry = { type: "food", amt: 2 }; if (o.berries <= 0) o.regrow = 600; }
+  if (j === "wood" && o && !o.felled) { o.logs--; p.carry = { type: "wood", amt: 2 }; if (o.logs <= 0) { o.felled = true; o.regrow = 3600; const ch = W.chunks.get(o._k); if (ch) { ch.ovDirty = true; ch.act = 1; } } }
+  else if (j === "stone" && o && o.stone > 0) { o.stone--; p.carry = { type: "stone", amt: 1 }; if (o.stone <= 0) { o.regrow = o.big ? 57600 : 36000; const ch = W.chunks.get(o._k); if (ch) { ch.ovDirty = true; ch.act = 1; } } }
+  else if (j === "berries" && o && o.berries > 0) { o.berries--; p.carry = { type: "food", amt: 2 }; if (o.berries <= 0) { o.regrow = 600; const ch = W.chunks.get(o._k); if (ch) ch.act = 1; } }
   else if (j === "fish") { p.carry = { type: "food", amt: 3 }; }
   else if (j === "sow" && o && o.stage === 0) { o.work += 1; if (o.work >= 3) { o.stage = 1; o.work = 0; o.grow = 0; W.events.push({ k: "field", b: o }); } }
-  else if (j === "plant" && o && o.felled && !o.cleared && !o.gone) { o.sapling = true; o.regrow = 1200; o.rot = 0; const ch = W.chunks.get(o._k); if (ch) ch.ovDirty = true; }
+  else if (j === "plant" && o && o.felled && !o.cleared && !o.gone) { o.sapling = true; o.regrow = 1200; o.rot = 0; const ch = W.chunks.get(o._k); if (ch) { ch.ovDirty = true; ch.act = 1; } }
   else if (j === "plant" && !o && p.plantAt && plantable(W, p.plantAt.x, p.plantAt.y)) { const { x, y } = p.plantAt, ch = chunkAt(W, x, y, true), conifer = fdV(x, y) > .55 || heightAt(x, y) > 14;
-    ch.trees.push({ x, y, t: conifer ? (rnd(W) < .5 ? "spruce" : "spruceS") : birchV(x, y) > .4 ? "birch" : "oak", s: .85 + rnd(W) * .4, v: rnd(W), logs: 3, felled: true, sapling: true, regrow: 1200, cleared: false, i: ch.trees.length, _k: ch.k, planted: true }); ch.ovDirty = true; p.plantAt = null; }
+    ch.trees.push({ x, y, t: conifer ? (rnd(W) < .5 ? "spruce" : "spruceS") : birchV(x, y) > .4 ? "birch" : "oak", s: .85 + rnd(W) * .4, v: rnd(W), logs: 3, felled: true, sapling: true, regrow: 1200, cleared: false, i: ch.trees.length, _k: ch.k, planted: true }); ch.ovDirty = true; ch.act = 1; p.plantAt = null; }
   else if (j === "tend" && o) { p.carry = { type: "food", amt: 4 }; o.tend = S.tick + 480; }
   else if (j === "honey" && o) { p.carry = { type: "food", amt: flowerV(o.x + 1, o.y) > .4 || flowerV(o.x + 4, o.y + 4) > .4 ? 5 : 3 }; o.honey = S.tick + 720; }
   else if (j === "harvest" && o && o.stage === 3) { const n = Math.min(3, o.left), mill = S.b.find(b => b.done && b.type === "mill"); o.left -= n; p.carry = mill ? { type: "food", amt: Math.round(n * 1.5), mill: mill.id } : { type: "food", amt: n }; if (o.left <= 0) { o.stage = 0; o.work = 0; W.events.push({ k: "field", b: o }); milestone(W, "harvest", "First Harvest", "The first field is harvested. The Hut and the Windmill are unlocked."); if (o.auto) {} } }
@@ -974,7 +1010,7 @@ function finishWork(W, p) {
   p.state = "idle"; p.t = .2;
 }
 function setOver(W, b, val) {
-  const S = W.S; for (let j = 0; j < b.b; j++) for (let i = 0; i < b.a; i++) { const k = (b.x + i) + ":" + (b.y + j); OVER.set(k, val); S.over[k] = val; }
+  const S = W.S; for (let j = 0; j < b.b; j++) for (let i = 0; i < b.a; i++) { const k = (b.x + i) + ":" + (b.y + j); OVER.set(nk(b.x + i, b.y + j), val); S.over[k] = val; }
   W.events.push({ k: "over", x0: b.x - 1, y0: b.y - 1, x1: b.x + b.a + 1, y1: b.y + b.b + 1 });
 }
 function finishUpgrade(W, s) {
@@ -1044,7 +1080,7 @@ function thinRoads(S) {
       const blk = (N && E && NE) || (E && So && SE) || (So && Wt && SW) || (Wt && N && NW); if (!blk) continue;
       const e = [N, E, So, Wt], c = [NE, SE, SW, NW]; let comps = 0; const seen = [false, false, false, false];
       for (let i = 0; i < 4; i++) { if (!e[i] || seen[i]) continue; comps++; let j = i; seen[j] = true; while (true) { const nx = (j + 1) % 4; if (e[nx] && c[j] && !seen[nx]) { seen[nx] = true; j = nx; } else break; } j = i; while (true) { const pv = (j + 3) % 4; if (e[pv] && c[pv] && !seen[pv]) { seen[pv] = true; j = pv; } else break; } }
-      if (comps <= 1) { ROAD.delete(k); n++; }
+      if (comps <= 1) { delRoad(k); n++; }
     }
     if (!n) break;
   }
@@ -1071,19 +1107,19 @@ function plan(W) {
     const c1 = [], c2 = [];
     for (const ch of W.chunks.values()) {
       for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) {
-        if (ch.fog[j * C + i]) continue; const x = ch.x0 + i, y = ch.y0 + j, k = x + ":" + y, lv = ROAD.get(k) || 0;
-        const w0 = ch.wear[(j * 4 + 2) * C4 + i * 4 + 2]; if (w0 < WK * .6) continue;
+        if (ch.fog[j * C + i]) continue; const w0 = ch.wear[(j * 4 + 2) * C4 + i * 4 + 2]; if (w0 < WK * .6) continue;
+        const x = ch.x0 + i, y = ch.y0 + j, k = x + ":" + y, lv = ROAD.get(k) || 0;
         const w = Math.max(wearAt(W, x + .5, y + .5), wearAt(W, x + .25, y + .25), wearAt(W, x + .75, y + .75));
         if (!roadZone(S, x + .5, y + .5)) continue;
-        if (lv === 0 && w >= 1.0 && !W.occ.has(k) && !wet(x + .5, y + .5) && lakeV(x + .5, y + .5) < .6 && roadJoins(x, y)) c1.push([w, k]);
+        if (lv === 0 && w >= 1.0 && !W.occ.has(tkey(x, y)) && !wet(x + .5, y + .5) && lakeV(x + .5, y + .5) < .6 && roadJoins(x, y)) c1.push([w, k]);
         else if (lv === 1 && w >= 1.32) c2.push([w, k]);
       }
     }
     c1.sort((p, q) => q[0] - p[0]); const got = c1.slice(0, 4).map(q => q[1]);
-    if (got.length) { for (const k of got) { ROAD.set(k, 1); S.road.push(k); } RS.stone -= got.length * 2; W.events.push({ k: "road", tiles: got }); if (!S.ms.road) milestone(W, "road", "First Road", "The busiest path was paved with gravel. Walking is faster on roads."); }
+    if (got.length) { for (const k of got) { setRoad(k, 1); S.road.push(k); } RS.stone -= got.length * 2; W.events.push({ k: "road", tiles: got }); if (!S.ms.road) milestone(W, "road", "First Road", "The busiest path was paved with gravel. Walking is faster on roads."); }
     if (RS.stone >= 180 && c2.length) {
       c2.sort((p, q) => q[0] - p[0]); const up = c2.slice(0, 3).map(q => q[1]), wide = [];
-      for (const k of up) { ROAD.set(k, 2); S.road2.push(k); S.road = S.road.filter(q => q !== k); }
+      for (const k of up) { setRoad(k, 2); S.road2.push(k); S.road = S.road.filter(q => q !== k); }
       RS.stone -= up.length * 4 + wide.length * 2; W.events.push({ k: "road", tiles: up.concat(wide) });
       if (!S.ms.road2) milestone(W, "road2", "A Main Road", "So many feet walked here that the villagers laid a cobbled road.");
     }
@@ -1628,12 +1664,12 @@ function boatDiscover(W) {
 // ---------- the whole world, one tick ----------
 export function pathAt(S, d) { const P = S.wagon.path; if (!P) return { x: S.wagon.x, y: S.wagon.y }; const i = clamp(Math.floor(d / .25), 0, P.length - 1); return P[i]; }
 // several worlds can live in one page (e.g. while resyncing); terrain helpers follow the active one
-export function activate(W) { if (ACTIVE === W) return; ACTIVE = W; ISLC = new Map(); resetElevCache(); GVN = W.gvn || 0; SX = W.sx; SY = W.sy; DX = W.dx; DY = W.dy; OVER = W.over; ROAD = W.road; }
+export function activate(W) { if (ACTIVE === W) return; ACTIVE = W; ISLC = new Map(); resetElevCache(); GVN = W.gvn || 0; SX = W.sx; SY = W.sy; DX = W.dx; DY = W.dy; OVER = W.over; ROAD = W.road; ROADN = W.roadN; }
 export function step(W) {
   activate(W);
   const S = W.S; S.tick++;
   const { hour: H, month } = clockOf(S);
-  busy.clear(); for (const p of S.people) if (p.obj) busy.set(bkey(p.obj), 1);
+  busy.clear(); busyReady = false; busyRefs.length = 0; for (const p of S.people) if (p.obj) busyRefs.push(p.obj);
   if (S.phase === "travel") {
     const P = S.wagon.path; S.wagon.d += DT * 1.3; const i = Math.floor(S.wagon.d / .25);
     if (i >= P.length - 1) { S.wagon.x = P[P.length - 1].x; S.wagon.y = P[P.length - 1].y; arrive(W); }
@@ -1651,22 +1687,31 @@ export function step(W) {
     if (S.tick % 20 === 0) {
       for (const p of S.people) if (!p.boat && p.state !== "sail" && isWater(p.x, p.y)) { const q = dryNear(p.x, p.y); if (q) { p.x = q.x; p.y = q.y; p.blk = 0; W.rt.delete(p.id); } } // nobody stays in a lake: lead them to the shore
       for (const ch of W.chunks.values()) {
-        if (ch.worn !== false) { const wr = ch.wear; let any = false; for (let k = 0; k < wr.length; k++) { const o = wr[k]; if (o) { const n = o > 9 ? o - 9 : 0; wr[k] = n; if (n) any = true; if (((o / WK * 14) | 0) !== ((n / WK * 14) | 0)) W.dirtyGround.push(ch, k); } } ch.worn = any; }
-        for (const t of ch.trees) {
-          if (!t.felled || t.gone) continue;
-          if (t.sapling) { t.regrow -= 5; if (t.regrow <= 0) { t.felled = false; t.sapling = false; t.logs = LOGS_OF[t.t] || 3; ch.ovDirty = true; } }
-          else {
-            // an old stump sprouts again (most of them), or rots away: the forest never runs out for good
-            t.rot = (t.rot || 0) + 5;
-            if (t.cleared) { t.gone = true; ch.ovDirty = true; }
-            else if (t.rot >= (nearVillage(W, t.x, t.y) ? 7200 : 28800)) {
-              if (ih(Math.floor(t.x * 17) + SX, Math.floor(t.y * 13) + SY) < .92 && plantable(W, t.x, t.y, t)) { t.sapling = true; t.regrow = 1800; t.rot = 0; } else t.gone = true;
-              ch.ovDirty = true;
+        { // paths fade: only the trodden spots are visited, not all 16,384 of a chunk
+          const wr = ch.wear; let l = ch.wl; if (!l) { l = ch.wl = []; for (let k = 0; k < wr.length; k++) if (wr[k]) l.push(k); }
+          let m = 0; for (let q = 0; q < l.length; q++) { const k = l[q], o = wr[k], n = o > 9 ? o - 9 : 0; wr[k] = n; if (n) l[m++] = k; if (WBK[o] !== WBK[n]) W.dirtyGround.push(ch, k); } l.length = m;
+        }
+        // stumps, saplings, cut rocks and picked bushes: each chunk keeps short lists of what is growing back (made anew when something was cut there)
+        if (ch.act !== 0) { ch.act = 0; ch.fl = ch.trees.filter(t => t.felled && !t.gone); ch.rl = ch.rocks.filter(r => r.regrow > 0); ch.bl = ch.bushes.filter(b => b.regrow > 0); }
+        if (ch.fl.length) {
+          let done = 0;
+          for (const t of ch.fl) {
+            if (!t.felled || t.gone) { done++; continue; }
+            if (t.sapling) { t.regrow -= 5; if (t.regrow <= 0) { t.felled = false; t.sapling = false; t.logs = LOGS_OF[t.t] || 3; ch.ovDirty = true; done++; } }
+            else {
+              // an old stump sprouts again (most of them), or rots away: the forest never runs out for good
+              t.rot = (t.rot || 0) + 5;
+              if (t.cleared) { t.gone = true; ch.ovDirty = true; done++; }
+              else if (t.rot >= 7200 && (t.rot >= 28800 || nearVillage(W, t.x, t.y))) {
+                if (ih(Math.floor(t.x * 17) + SX, Math.floor(t.y * 13) + SY) < .92 && plantable(W, t.x, t.y, t)) { t.sapling = true; t.regrow = 1800; t.rot = 0; } else { t.gone = true; done++; }
+                ch.ovDirty = true;
+              }
             }
           }
+          if (done) ch.fl = ch.fl.filter(t => t.felled && !t.gone);
         }
-        for (const r of ch.rocks) if (r.regrow > 0) { r.regrow -= 5; if (r.regrow <= 0) { if (openGround(W, r.x, r.y) && ih(Math.floor(r.x * 11) + SY, Math.floor(r.y * 19) + SX) < .7) { r.stone = r.big ? 3 : 2; ch.ovDirty = true; } else r.regrow = 0; } }
-        for (const b of ch.bushes) if (b.regrow > 0) { b.regrow -= 5; if (b.regrow <= 0) b.berries = 3; }
+        if (ch.rl.length) { for (const r of ch.rl) if (r.regrow > 0) { r.regrow -= 5; if (r.regrow <= 0) { if (openGround(W, r.x, r.y) && ih(Math.floor(r.x * 11) + SY, Math.floor(r.y * 19) + SX) < .7) { r.stone = r.big ? 3 : 2; ch.ovDirty = true; } else r.regrow = 0; } } ch.rl = ch.rl.filter(r => r.regrow > 0); }
+        if (ch.bl.length) { for (const b of ch.bl) if (b.regrow > 0) { b.regrow -= 5; if (b.regrow <= 0) b.berries = 3; } ch.bl = ch.bl.filter(b => b.regrow > 0); }
       }
       // fields grow (not in winter)
       for (const f of S.b) if (f.done && f.type === "field" && (f.stage === 1 || f.stage === 2)) {
@@ -1914,7 +1959,7 @@ function expeditions(W) {
       const T2 = { id, name, hall: b.id, x: b.x + 1.5, y: b.y + 1.5, at: S.tick, coin: 0, hungry: false, res: fixStock(pack), why: e.why || "" };
       if (e.wid) { const wd = S.wonders.find(q => q.id === e.wid); if (wd && WONDERS[wd.k]) { T2.wid = wd.id; T2.fx = WONDERS[wd.k].fx; T2.wk = wd.k; } }
       S.towns.push(T2); b.town = id;
-      for (const ch of W.chunks.values()) for (const tr of ch.trees) if (!tr.felled && Math.hypot(tr.x - b.x - 1.5, tr.y - b.y - 1.5) < 3.5) { tr.felled = true; tr.cleared = true; ch.ovDirty = true; }
+      for (const ch of W.chunks.values()) for (const tr of ch.trees) if (!tr.felled && Math.hypot(tr.x - b.x - 1.5, tr.y - b.y - 1.5) < 3.5) { tr.felled = true; tr.cleared = true; ch.ovDirty = true; ch.act = 1; }
       reveal(W, b.x + 1.5, b.y + 1.5, 12);
       { const L = Math.max(1, Math.round(Math.hypot(b.x - e.fx, b.y - e.fy) / 5)); for (let k = 1; k < L; k++) reveal(W, e.fx + (b.x - e.fx) * k / L, e.fy + (b.y - e.fy) * k / L, 8); } // the road there is no longer a mystery
       S.wantLand = 0;
@@ -1945,7 +1990,7 @@ function arrive(W) {
   const cm = addBuilding(W, "camp", t.x - 1.5, t.y - 1.5, "ai"); cm.done = true;
   S.towns.push({ id: 1, name: TOWN_NAMES[S.seed % TOWN_NAMES.length], hall: cm.id, x: cm.x + 1.5, y: cm.y + 1.5, at: S.tick, coin: 0, hungry: false }); cm.town = 1; S.lastFound = S.tick;
   S.wagon.x = cm.x + 4.2; S.wagon.y = cm.y + 1.0; S.wagon.alongY = false; S.wagon.path = null; S.ox.x = S.wagon.x + 2.3; S.ox.y = S.wagon.y + .8;
-  for (const ch of W.chunks.values()) { for (const tr of ch.trees) if (Math.hypot(tr.x - t.x, tr.y - t.y) < 4.6 && !tr.felled) { tr.felled = true; tr.cleared = true; ch.ovDirty = true; } for (const r of ch.rocks) if (Math.hypot(r.x - t.x, r.y - t.y) < 3.5) r.stone = 0; for (const b of ch.bushes) if (Math.hypot(b.x - t.x, b.y - t.y) < 3.5) b.gone = true; }
+  for (const ch of W.chunks.values()) { for (const tr of ch.trees) if (Math.hypot(tr.x - t.x, tr.y - t.y) < 4.6 && !tr.felled) { tr.felled = true; tr.cleared = true; ch.ovDirty = true; ch.act = 1; } for (const r of ch.rocks) if (Math.hypot(r.x - t.x, r.y - t.y) < 3.5) r.stone = 0; for (const b of ch.bushes) if (Math.hypot(b.x - t.x, b.y - t.y) < 3.5) b.gone = true; }
   reveal(W, t.x, t.y, 13);
   for (const p of S.people) { p.state = "idle"; p.t = 1 + rnd(W) * 2; p.home = cm.id; p.act = "Setting up camp"; }
   assignRoles(W);
