@@ -52,6 +52,7 @@ const EC_N = 1 << 15, ECx = new Float64Array(EC_N).fill(NaN), ECy = new Float64A
 // the same trick for "is this spot in a river" and for the finished ground height
 const RCx = new Float64Array(EC_N).fill(NaN), RCy = new Float64Array(EC_N), RCv = new Uint8Array(EC_N);
 const GCx = new Float64Array(EC_N).fill(NaN), GCy = new Float64Array(EC_N), GCv = new Float64Array(EC_N);
+const GPv = new Uint8Array(EC_N); // is this spot solid rock (a peak)?
 export function resetElevCache() { ECx.fill(NaN); RCx.fill(NaN); GCx.fill(NaN); }
 const echash = (x, y) => (Math.imul((x * 8) | 0, 73856093) ^ Math.imul((y * 8) | 0, 19349663)) & (EC_N - 1);
 function inRiver(x, y) { const h = echash(x, y); if (RCx[h] === x && RCy[h] === y) return RCv[h] === 1; const v = riverD(x, y) < riverW(x, y); RCx[h] = x; RCy[h] = y; RCv[h] = v ? 1 : 0; return v; }
@@ -168,8 +169,32 @@ export const alpineV = h => h >= 20 && h < 38;
 export function heightAt(x, y) {
   if (OVER.size) { const o = OVER.get(nk(x, y)); if (o) return o.k === "f" ? 2 : o.z; }
   const h = echash(x, y); if (GCx[h] === x && GCy[h] === y) return GCv[h];
-  const v = groundAt(x, y); GCx[h] = x; GCy[h] = y; GCv[h] = v; return v;
+  let v = groundAt(x, y); const p = PK ? peakV(x, y) : -1; if (p > 0) v += 21 + Math.min(p * 260, 20) + (vn(x + 37, y - 91, 1.4) - .5) * 13 + (vn(x - 220, y + 410, 4.3) - .5) * 12;
+  GCx[h] = x; GCy[h] = y; GCv[h] = v; GPv[h] = p > 0 ? 1 : 0; return v;
 }
+// ---------- rock walls ----------
+// Long, thin mountain walls that nobody can climb. They wind through the higher land and leave passes open; the villagers walk around them or
+// dig a tunnel. They are made from the seed. A world from before this update keeps the land it already knew: PK holds the corners of those
+// chunks (S.pk.k), and no wall comes near them, so nobody is ever walled in and saved trees keep their numbers.
+let PK = null;
+const pkc = (i, j) => ((i & 0x7fff) << 15) | (j & 0x7fff);
+function keptLand(x, y) { // 1 on and around the land known before the walls came, fading to 0 within one more chunk
+  if (!PK.size) return 0; const u = x / C, v = y / C, i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, a = PK.has(pkc(i, j)) ? 1 : 0, b = PK.has(pkc(i + 1, j)) ? 1 : 0, c = PK.has(pkc(i, j + 1)) ? 1 : 0, d = PK.has(pkc(i + 1, j + 1)) ? 1 : 0;
+  return (a * (1 - f) + b * f) * (1 - g) + (c * (1 - f) + d * f) * g;
+}
+function peakV(x, y) {
+  if (x * x + y * y < 3600) return -1;
+  const gate = vn(x + 1200, y - 8600, 150); if (gate < .4) return -1; // whole stretches of land have no walls at all
+  const wx = x + (vn(x + 610, y - 270, 26) - .5) * 24, wy = y + (vn(x - 940, y + 330, 26) - .5) * 24, n = 1 - Math.abs(vn(wx - 3100, wy + 4700, 78) * 2 - 1);
+  let p = n - .895 + Math.min((gate - .5) * .12, .03) - Math.max(0, vn(x + 77, y - 1900, 21) - .6) * .9; if (p <= 0) return -1; // the last part opens the passes
+  const e = elev(x, y) - SEA; if (e < .06) return -1; p -= Math.max(0, .13 - e) * 1.2; if (p <= 0) return -1;
+  p -= keptLand(x, y); if (p <= 0) return -1;
+  if (riverD(x, y) < riverW(x, y) + 2.5) return -1; return p;
+}
+export function isPeak(x, y) { if (!PK) return false; heightAt(x, y); const h = echash(x, y); return GPv[h] === 1 && GCx[h] === x && GCy[h] === y; }
+const nearPeak = (x, y, r) => { if (!PK) return false; if (isPeak(x, y)) return true; for (let a = 0; a < 8; a++) if (isPeak(x + Math.cos(a * .785) * r, y + Math.sin(a * .785) * r)) return true; return false; };
+// how many pixels of something standing here are hidden behind the rock in front of it
+export function rockShade(x, y) { if (!PK) return 0; let m = 0, z = -1; for (let t = .5; t <= 6; t += .5) if (isPeak(x + t, y + t)) { if (z < 0) z = heightAt(x, y); m = Math.max(m, heightAt(x + t, y + t) - z - 8 * t); } return m; }
 function groundAt(x, y) {
   const e = elev(x, y); if (e < SEA) return 0;
   const sharp = clamp((cliffV(x, y) - .47) / .18, 0, 1) * clamp(Math.hypot(x, y) / 14 - .5, 0, 1);
@@ -198,6 +223,7 @@ export const TYPES = {
   well:   { name: "Well", a: 1, b: 1, cost: { stone: 15 }, time: 600, d: "Fresh water. Villagers like to chat here.", unlock: "pop10" },
   torch:  { name: "Torch Post", a: 1, b: 1, cost: { wood: 3 }, time: 30, deco: true, light: true, d: "A torch on a post. Burns from dusk until dawn." },
   bench:  { name: "Bench", a: 1, b: 1, cost: { wood: 5 }, time: 40, deco: true, d: "A place to sit. Villagers rest here.", unlock: "path" },
+  tunnel: { name: "Tunnel", a: 1, b: 1, cost: { wood: 3 }, perTile: true, time: 1600, special: true, unlock: "pop12", d: "A way through a rock wall. 3 wood per tile for the props; the diggers bring out stone." },
   bridge: { name: "Bridge", a: 1, b: 1, cost: { wood: 4 }, perTile: true, time: 150, special: true, d: "Planks across the water. Villagers cross with dry feet. 4 wood per tile." },
   fill:   { name: "Gravel Fill", a: 2, b: 2, cost: { stone: 16 }, time: 360, special: true, d: "Stone and gravel dumped into shallow water. New land by the shore." },
   longhouse: { name: "Longhouse", a: 6, b: 3, cost: { wood: 120, stone: 20 }, beds: 8, time: 1800, d: "A great hall under one long roof. Home for eight.", unlock: "pop15" },
@@ -232,7 +258,7 @@ export const RECIPES = {
   beer:   { in: { food: 8, fuel: 2 }, out: { beer: 6 }, time: 70, act: "Brewing ale" },
 };
 export const TAX_SELL = .15, TAX_BUY = .3; // the market's cut when selling for coins and when buying with them
-export const BUILD_MENU = ["pit", "hut", "timber", "stonehouse", "longhouse", "store", "granary", "wcut", "forage", "fisher", "harbor", "quarry", "field", "mill", "fold", "apiary", "woodshed", "sawmill", "mason", "bakery", "brewery", "market", "well", "tavern", "chapel", "tower", "bridge", "fill", "torch", "bench"];
+export const BUILD_MENU = ["pit", "hut", "timber", "stonehouse", "longhouse", "store", "granary", "wcut", "forage", "fisher", "harbor", "quarry", "field", "mill", "fold", "apiary", "woodshed", "sawmill", "mason", "bakery", "brewery", "market", "well", "tavern", "chapel", "tower", "bridge", "tunnel", "fill", "torch", "bench"];
 export const UNLOCK_TEXT = { harvest: "Unlocks after the first harvest", pop7: "Unlocks at 7 villagers", pop8: "Unlocks at 8 villagers", pop10: "Unlocks at 10 villagers", pop12: "Unlocks at 12 villagers", pop15: "Unlocks at 15 villagers", path: "Unlocks with the first footpath", flowers: "Unlocks when the villagers find a flower meadow", mill: "Unlocks when a Windmill stands", tavern: "Unlocks when a Tavern stands", coins: "Unlocks with the first coins", planks: "Unlocks with the first planks", cut: "Unlocks with the first cut stone", statue: "Unlocks when the Founder's Statue stands", belfry: "Unlocks when the Bell Tower stands" };
 export const CROPS = { wheat: { name: "Wheat", yield: 30 }, barley: { name: "Barley", yield: 28 }, cabbage: { name: "Cabbage", yield: 34 }, flax: { name: "Flax", yield: 24 } };
 const NAMES = ["Branko", "Dusa", "Milan", "Olga", "Ratibor", "Svetla", "Zdeno", "Kveta", "Bohuslav", "Lubica", "Ctibor", "Milica", "Bohdan", "Mila", "Radko", "Vesna", "Dobroslav", "Luba", "Stano", "Zora", "Jarek", "Dana", "Ivo", "Hela", "Miro", "Nada", "Tomas", "Rada", "Vlk", "Bela", "Ondro", "Lada", "Kubo", "Sona", "Pavol", "Jela"];
@@ -274,7 +300,7 @@ function newPerson(W, x, y) {
 // The wagon always starts at the middle of the map, so a new world slides the terrain until the start is solid, dry, flat ground
 // where the settlers can actually settle (about 1 seed in 14 used to start on a beach). Old saves keep their terrain (S.re is missing).
 function startSpots(seed, re) {
-  resetElevCache(); GVN = 3; SX = ((mkRng(seed)() * 20000) | 0) + re * 7919; SY = ((mkRng(seed + 1)() * 20000) | 0) + re * 6577;
+  resetElevCache(); GVN = 3; PK = null; SX = ((mkRng(seed)() * 20000) | 0) + re * 7919; SY = ((mkRng(seed + 1)() * 20000) | 0) + re * 6577;
   const sa = mkRng(seed + 11)() * Math.PI * 2; DX = Math.cos(sa); DY = Math.sin(sa); OVER = new Map(); ISLC = new Map();
   let n = 0;
   for (let y = -12; y <= 12; y += 2) for (let x = -12; x <= 12; x += 2) {
@@ -293,7 +319,10 @@ export function wrap(S) {
   const R = mkRng(S.seed + 3), ex = S.entry ? S.entry.x : 0, ey = S.entry ? S.entry.y : 0;
   if (S.entry) { const L = Math.hypot(ex, ey), nx = ey / L, ny = -ex / L; for (let t = 0; t <= 1; t += .4 / L) { const o = Math.sin(t * Math.PI) * Math.sin(t * 7 + S.seed % 7) * 2.4; W.trail.push({ x: ex * (1 - t) + nx * o, y: ey * (1 - t) + ny * o }); } }
   // rebuild occupancy and the changed land
-  W.over = OVER = new Map(); W.road = ROAD = new Map(); W.roadN = ROADN = new Map(); W.sx = SX; W.sy = SY; W.gvn = GVN; W.dx = DX; W.dy = DY; ACTIVE = W; S.wonders = S.wonders || []; S.boats = S.boats || []; S.boatT = S.boatT || 0; S.treasures = S.treasures || []; S.price = S.price || { food: 1, wood: 1, stone: 1 }; S.trade = S.trade || { n: 0, coins: 0, tax: 0, vol: { food: 0, wood: 0, stone: 0 } }; S.pact = S.pact || {}; S.marketT = S.marketT || 60; S.tradeT = S.tradeT || 120; S.over = S.over || {}; S.road = S.road || []; S.road2 = S.road2 || []; S.wade = S.wade || {}; S.sheep = S.sheep || [];
+  W.over = OVER = new Map(); W.road = ROAD = new Map(); W.roadN = ROADN = new Map(); W.sx = SX; W.sy = SY; W.gvn = GVN;
+  if (GVN >= 3 && !S.pk) S.pk = { v: 1, k: Object.keys(S.chunks) }; // from now on the unknown land has rock walls
+  W.pk = PK = null; if (S.pk) { PK = W.pk = new Set(); for (const k of S.pk.k) { const [cx, cy] = k.split(",").map(Number); for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) PK.add(pkc(cx + i, cy + j)); } }
+  W.dx = DX; W.dy = DY; ACTIVE = W; S.wonders = S.wonders || []; S.boats = S.boats || []; S.boatT = S.boatT || 0; S.treasures = S.treasures || []; S.price = S.price || { food: 1, wood: 1, stone: 1 }; S.trade = S.trade || { n: 0, coins: 0, tax: 0, vol: { food: 0, wood: 0, stone: 0 } }; S.pact = S.pact || {}; S.marketT = S.marketT || 60; S.tradeT = S.tradeT || 120; S.over = S.over || {}; S.road = S.road || []; S.road2 = S.road2 || []; S.wade = S.wade || {}; S.sheep = S.sheep || [];
   for (const k in S.over) OVER.set(nkOf(k), S.over[k]); for (const k of S.road) setRoad(k, 1); for (const k of S.road2) setRoad(k, 2); if (!S.rv) { S.rv = 1; thinRoads(S); }
   // settlements (older saves had only the first village)
   if (!S.towns) { S.towns = []; const cm = S.b.find(b => b.type === "camp"); if (cm) S.towns.push({ id: 1, name: TOWN_NAMES[S.seed % TOWN_NAMES.length], hall: cm.id, x: cm.x + 1.5, y: cm.y + 1.5, at: 0 }); }
@@ -322,7 +351,7 @@ function genChunk(W, cx, cy) {
   for (let y = ch.y0 + .4; y < ch.y0 + C; y += .75) for (let x = ch.x0 + .4; x < ch.x0 + C; x += .75) {
     const jx = x + (ih(Math.floor(x * 9) + SX, Math.floor(y * 7)) - .5) * .7, jy = y + (ih(Math.floor(x * 5), Math.floor(y * 3) + SY) - .5) * .7;
     if (jx < ch.x0 || jy < ch.y0 || jx >= ch.x0 + C || jy >= ch.y0 + C) continue;
-    if (lakeV(jx, jy) > .62 || nearTrail(jx, jy, 1.2) || Math.hypot(jx, jy) < 4.5) continue;
+    if (lakeV(jx, jy) > .62 || nearTrail(jx, jy, 1.2) || Math.hypot(jx, jy) < 4.5 || nearPeak(jx, jy, .5)) continue;
     if (wl.some(w => Math.hypot(w.x - jx, w.y - jy) < w.cr)) continue;
     if (desertV(jx, jy) > 0) { const r0 = ih(Math.floor(jx * 13) + SX, Math.floor(jy * 11) + SY); if (r0 > .993 && !steep(jx - .3, jy - .3, jx + .3, jy + .3)) ch.rocks.push({ x: jx, y: jy, v: r0, big: false, stone: 2 }); continue; }
     const r = ih(Math.floor(jx * 13) + SX, Math.floor(jy * 11) + SY), v = ih(Math.floor(x * 3) + SY, Math.floor(y * 3)), hz = heightAt(jx, jy), fd = fdV(jx, jy) - (hz > 30 ? (hz - 30) * .03 : 0), rk = rockV(jx, jy) + (hz > 24 ? (hz - 24) * .006 : 0);
@@ -395,7 +424,7 @@ function stampChunk(ch, x, y, r, w) {
 export function wearAt(W, x, y) { const ch = chunkAt(W, x, y, false); if (!ch) return 0; const i = Math.floor((x - ch.x0) * 4), j = Math.floor((y - ch.y0) * 4); return (ch.wear[j * C4 + i] || 0) / WK; }
 const WBK = Uint8Array.from({ length: 65536 }, (_, o) => (o / WK * 14) | 0); // how trodden a spot looks (15 steps)
 export function addWear(W, x, y, amt) {
-  const gx = x * 4, gy = y * 4; let formed = false;
+  if (isPeak(x, y)) return false; const gx = x * 4, gy = y * 4; let formed = false; // inside a tunnel no path shows
   for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
     const sx = Math.floor(gx) + i, sy = Math.floor(gy) + j, d = Math.hypot(sx + .5 - gx, sy + .5 - gy) / 4, v = 1 - d / .4; if (v <= 0) continue;
     const ch = getChunk(W, Math.floor(sx / C4), Math.floor(sy / C4), true), li = sx - ch.cx * C4, lj = sy - ch.cy * C4, k = lj * C4 + li;
@@ -441,6 +470,7 @@ export function canPlace(W, type, x, y, mayor) {
     if (hidden(W, i + .5, j + .5)) return "That land is still unexplored.";
     if (isWater(i + .5, j + .5) || lakeV(i + .5, j + .5) > .66) return "Too wet to build here.";
     if (!T.deco && !T.water && !T.sea) for (const [ox, oy] of QUART) if (isWater(i + ox, j + oy) || lakeV(i + ox, j + oy) > .64) return "Too wet to build here.";
+    if (isPeak(i + .5, j + .5)) return "That is solid rock.";
     if (steep(i, j, i + 1, j) || steep(i, j, i, j + 1) || steep(i, j, i + 1, j + 1)) return "Too steep to build here.";
     if (riverD(i + .5, j + .5) < riverW(i + .5, j + .5) + .6) return "That is the stream.";
     const ch = chunkAt(W, i, j, false); if (ch && ch.rocks.some(r => r.stone > 0 && r.x >= i && r.x < i + 1 && r.y >= j && r.y < j + 1)) return "Rocks are in the way.";
@@ -455,6 +485,7 @@ export function canPlace(W, type, x, y, mayor) {
   }
   if (T.water) { let ok = false; for (let j = y - 2; j < y + T.b + 2 && !ok; j++) for (let i = x - 2; i < x + T.a + 2; i++) if (isWater(i + .5, j + .5) || isRiver(i + .5, j + .5)) { ok = true; break; } if (!ok) return "It must stand right by the water."; }
   if (S.phase !== "settled") return "Settle first.";
+  if (!T.deco && rockShade(x + T.a / 2, y + T.b / 2) > 5) return "Too dark there, right behind the rock wall.";
   return null;
 }
 // where a building would stand if the Mayor taps (x, y); bridges and fill have their own rules
@@ -472,11 +503,30 @@ export function bridgeSpan(W, x, y) {
   }
   return best || { err: "Too wide here. Find a narrow spot (up to 9 tiles)." };
 }
+// a tunnel runs straight along one of the two tile directions, from open ground to open ground
+export const TUN_MAX = 18;
+export function tunnelSpan(W, x, y) {
+  const ix = Math.floor(x), iy = Math.floor(y), rock = (i, j) => isPeak(i + .5, j + .5) || isPeak(i + .15, j + .5) || isPeak(i + .85, j + .5) || isPeak(i + .5, j + .15) || isPeak(i + .5, j + .85);
+  if (!rock(ix, iy)) return { err: "Tap on a rock wall where the tunnel should go." }; if (hidden(W, ix + .5, iy + .5)) return { err: "That land is still unexplored." };
+  let best = null, long = false; const open = (i, j) => !wet(i + .5, j + .5) && !W.occ.has(tkey(i, j));
+  for (const [dx, dy] of [[1, 0], [0, 1]]) {
+    let s = 0, e = 0; while (s < TUN_MAX && rock(ix - (s + 1) * dx, iy - (s + 1) * dy)) s++; while (e < TUN_MAX && rock(ix + (e + 1) * dx, iy + (e + 1) * dy)) e++;
+    const len = s + e + 1; if (len > TUN_MAX) { long = true; continue; }
+    const ax = ix - (s + 1) * dx, ay = iy - (s + 1) * dy, bx = ix + (e + 1) * dx, by = iy + (e + 1) * dy;
+    if (!open(ax, ay) || !open(bx, by) || !open(ax - dx, ay - dy) || !open(bx + dx, by + dy) || steep(ax + .5, ay + .5, ax - dx + .5, ay - dy + .5) || steep(bx + .5, by + .5, bx + dx + .5, by + dy + .5)) continue;
+    if (hidden(W, ax + .5, ay + .5) && hidden(W, bx + .5, by + .5)) continue; // the far end may still be unknown land
+    let free = true; for (let q = 0; q < len; q++) if (W.occ.has(tkey(ax + (q + 1) * dx, ay + (q + 1) * dy))) free = false; if (!free) continue;
+    if (!best || len < best.len) best = { x: ax + dx, y: ay + dy, a: dx ? len : 1, b: dy ? len : 1, len, dx, dy };
+  }
+  return best || { err: long ? "Too thick here. Find a thinner part of the wall (up to " + TUN_MAX + " tiles)." : "No good way out here. Try a little to the side." };
+}
+export const tunnelEnds = b => b.dx ? [{ x: b.x - .5, y: b.y + .5 }, { x: b.x + b.a + .5, y: b.y + .5 }] : [{ x: b.x + .5, y: b.y - .5 }, { x: b.x + .5, y: b.y + b.b + .5 }];
 export function planShape(W, type, x, y, mayor) {
   const T = TYPES[type], S = W.S; if (!T) return { err: "Unknown building." };
   if (mayor && T.unlock && !S.ms[T.unlock]) return { err: UNLOCK_TEXT[T.unlock] + "." };
   if (S.phase !== "settled") return { err: "Settle first." };
   if (type === "bridge") return bridgeSpan(W, x, y);
+  if (type === "tunnel") return tunnelSpan(W, x, y);
   if (type === "fill") {
     const ix = Math.floor(x), iy = Math.floor(y);
     for (const [ox, oy] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
@@ -498,6 +548,8 @@ export function addBuilding(W, type, x, y, by, sh) {
   const a = sh && sh.a || T.a, bb = sh && sh.b || T.b, need = {}; for (const k in T.cost) need[k] = T.cost[k] * (T.perTile ? a * bb : 1);
   const b = { id: S.nextId++, type, x, y, a, b: bb, done: T.time === 0, prog: 0, need, cost0: { ...need }, by, at: S.tick, town: S.towns && S.towns.length ? townAt(S, x + a / 2, y + bb / 2).id : 1 };
   if (type === "bridge") { b.z = sh.z; b.dx = sh.dx; }
+  if (type === "tunnel") { for (const o of tunnelEnds(sh)) for (const q of [0, 2.4, 4.6]) { const e = { x: o.x + q, y: o.y + q }; if (q && isPeak(e.x, e.y)) break; treesIn(W, e.x - 2.2, e.y - 2.2, 4.4, 4.4, (t, ch) => { t.felled = true; t.logs = 0; t.cleared = true; t.gone = true; t.sapling = false; markChunk(W, ch); }); bushesIn(W, e.x - 2.2, e.y - 2.2, 4.4, 4.4, (t, ch) => { t.gone = true; markChunk(W, ch); }); }
+    b.dx = sh.dx; b.dug = 0; b.tm = sh.len * 450; }
   if (type === "harbor") { const d = harborDir(x, y, a, bb) || { dx: 0, dy: 1 }; b.pdx = d.dx; b.pdy = d.dy; b.ppk = d.pk || 0; }
   if (T.field) { b.crop = "wheat"; b.auto = true; b.stage = 0; b.work = 0; b.grow = 0; b.left = 0; }
   if (T.stages) { b.stage = 0; b.need = { ...T.stages[0] }; b.cost0 = {}; }
@@ -590,6 +642,7 @@ const center = b => ({ x: b.x + b.a / 2, y: b.y + b.b / 2 });
 export const isSite = b => !b.done || !!b.upTo;
 function workSpot(W, b) {
   if (b.type === "bridge") { const dx = b.dx ? 1 : 0, dy = 1 - dx, cm = camp(W), c = cm ? center(cm) : { x: 0, y: 0 }, e1 = { x: b.x - dx + .5, y: b.y - dy + .5 }, e2 = { x: b.x + (dx ? b.a : 0) + .5, y: b.y + (dy ? b.b : 0) + .5 }; return Math.hypot(e1.x - c.x, e1.y - c.y) < Math.hypot(e2.x - c.x, e2.y - c.y) ? e1 : e2; }
+  if (b.type === "tunnel") { const h = hallOf(W, W.S.towns.find(t => t.id === b.town)) || camp(W), c = h ? center(h) : { x: 0, y: 0 }, [p, q] = tunnelEnds(b), hp = hidden(W, p.x, p.y), hq = hidden(W, q.x, q.y); return b.end ? (b.end === 1 ? p : q) : hp !== hq ? (hp ? q : p) : Math.hypot(p.x - c.x, p.y - c.y) < Math.hypot(q.x - c.x, q.y - c.y) ? p : q; }
   if (b.type === "fill") { for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) if ((i < 0 || i > 1 || j < 0 || j > 1) && !wet(b.x + i + .5, b.y + j + .5)) return { x: b.x + i + .5, y: b.y + j + .5 }; }
   return { x: b.x + b.a / 2, y: b.y + b.b + .3 };
 }
@@ -648,7 +701,7 @@ function shopWants(W, T, b) {
 function assignTown(W, T) {
   const S = W.S, people = T ? S.people.filter(p => !p.pioneer && !p.kid && townOf(W, p).id === T.id) : S.people.filter(p => !p.kid), n = people.length; if (!n) return;
   const R = resOf(S, T), mine = S.b.filter(b => b.done && (!T || b.town === T.id));
-  const sites = S.b.filter(b => isSite(b) && (!T || b.town === T.id || b.type === "bridge" || b.by === "mayor")).length, mayorSite = S.b.some(b => !b.done && b.by === "mayor");
+  const sites = S.b.filter(b => isSite(b) && (!T || b.town === T.id || b.type === "bridge" || b.type === "tunnel" || b.by === "mayor")).length, mayorSite = S.b.some(b => !b.done && b.by === "mayor");
   const fields = mine.filter(b => TYPES[b.type].field).length;
   const shops = mine.filter(b => TYPES[b.type].craft && shopWants(W, T, b));
   const cfg = cfgOf(T, "work"), want = {};
@@ -701,14 +754,14 @@ function pickJob(W, p, H) {
     if (near.length) { const w = near[(rnd(W) * near.length) | 0]; job = "visit"; tx = w.x + (rnd(W) - .5) * 3; ty = w.y + 2 + rnd(W); p.pack = true; p.visitTo = "the " + WONDERS[w.k].name; }
   }
   if (!job && role === "build") {
-    const sites = S.b.filter(b => isSite(b) && (S.towns.length < 2 || b.town === tw.id || b.type === "bridge" || b.by === "mayor")).sort((a, b) => (a.by === "mayor" ? 0 : 1) - (b.by === "mayor" ? 0 : 1) || a.at - b.at);
+    const sites = S.b.filter(b => isSite(b) && (S.towns.length < 2 || b.town === tw.id || b.type === "bridge" || b.type === "tunnel" || b.by === "mayor")).sort((a, b) => (a.by === "mayor" ? 0 : 1) - (b.by === "mayor" ? 0 : 1) || a.at - b.at);
     for (const s of sites) {
       const mon = TYPES[s.type].mon, sT = S.towns.find(t => t.id === s.town) || tw, SR = townRes(S, s.town);
       if (mon && (s.need.coin || 0) > 0) { if ((sT.coin || 0) >= s.need.coin) { sT.coin = Math.round((sT.coin - s.need.coin) * 10000) / 10000; s.need.coin = 0; addLog(W, "The treasury of " + sT.name + " paid for the " + TYPES[s.type].name + "."); } else continue; }
       const needK = ALLK.find(k => (s.need[k] || 0) > 0);
       if (needK && (SR[needK] || 0) > (mon ? keepFloor(W, sT, needK) + 5 : 0)) { const st = nearestDrop(W, needK, s.x, s.y); if (st) { const d = doorOf(st); job = "fetch"; obj = { b: s.id }; p.fetchK = needK; p.fetchFrom = st.id; tx = d.x; ty = d.y; break; } }
       if (needK) continue;
-      { const ws = workSpot(W, s); job = "construct"; obj = { b: s.id }; tx = ws.x + (s.type === "bridge" || s.type === "fill" ? 0 : (rnd(W) - .5) * s.a); ty = ws.y; break; }
+      { const ws = workSpot(W, s); job = "construct"; obj = { b: s.id }; tx = ws.x + (s.type === "bridge" || s.type === "tunnel" || s.type === "fill" ? 0 : (rnd(W) - .5) * s.a); ty = ws.y; break; }
     }
     if (!job) { // nothing to build: mend the house that needs it most
       const worn = S.b.filter(b => b.done && b.town === tw.id && (b.wear || 0) >= .6 && !b.fixing).sort((a, b) => (b.wear || 0) - (a.wear || 0))[0];
@@ -783,7 +836,7 @@ function pickJob(W, p, H) {
     if (t2 && rnd(W) < .7) { job = "wood"; obj = ref("trees", t2.ch, t2.o); tx = t2.o.x + .5; ty = t2.o.y + .5; }
     if (!job) { const r2 = pickNear(W, home.x, home.y, 75, "rocks", o => o.stone > 0 && free({ l: "rocks", c: ckeyOf(o), i: o.i }), 4); if (r2 && rnd(W) < .5) { job = "stone"; obj = ref("rocks", r2.ch, r2.o); tx = r2.o.x + .6; ty = r2.o.y + .6; } }
     if (!job && sea !== "winter" && rnd(W) < .6) { for (let k = 0; k < 6 && !job; k++) { const a = rnd(W) * 6.283, r = 6 + rnd(W) * 16, x = home.x + Math.cos(a) * r, y = home.y + Math.sin(a) * r; if (plantable(W, x, y)) { job = "plant"; obj = null; p.plantAt = { x, y }; tx = x; ty = y; } } }
-    if (!job) { const mine = S.b.filter(b => b.done && b.town === tw.id && !TYPES[b.type].deco && b.type !== "bridge" && b.type !== "field"); if (mine.length) { const b = mine[(rnd(W) * mine.length) | 0], d = doorOf(b); job = "chore"; tx = d.x + (rnd(W) - .5) * 1.5; ty = d.y + .6 + rnd(W) * .8; p.chore = b.type; } }
+    if (!job) { const mine = S.b.filter(b => b.done && b.town === tw.id && !TYPES[b.type].deco && b.type !== "bridge" && b.type !== "tunnel" && b.type !== "field"); if (mine.length) { const b = mine[(rnd(W) * mine.length) | 0], d = doorOf(b); job = "chore"; tx = d.x + (rnd(W) - .5) * 1.5; ty = d.y + .6 + rnd(W) * .8; p.chore = b.type; } }
   }
   if (!job) {
     const benches = S.b.filter(b => b.done && b.type === "bench");
@@ -837,7 +890,7 @@ const WORK = { fix: 24, craftout: 3, chore: 9, quarry: 30, visit: 12, trade: 10,
 const RT_N = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.4142], [1, -1, 1.4142], [-1, 1, 1.4142], [-1, -1, 1.4142]];
 function lineBad(x0, y0, x1, y1) {
   const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.ceil(L / .7)); let ph = heightAt(x0, y0);
-  for (let k = 1; k <= n; k++) { const x = x0 + (x1 - x0) * k / n, y = y0 + (y1 - y0) * k / n; if (isWater(x, y)) return true; const h = heightAt(x, y); if (Math.abs(h - ph) > 3.6) return true; ph = h; }
+  for (let k = 1; k <= n; k++) { const x = x0 + (x1 - x0) * k / n, y = y0 + (y1 - y0) * k / n; if (isWater(x, y) || isPeak(x, y)) return true; const h = heightAt(x, y); if (Math.abs(h - ph) > 3.6) return true; ph = h; }
   return false;
 }
 // is the straight stretch clear with a little room to the sides (so the smoothed route does not scrape the shore)?
@@ -845,7 +898,7 @@ function lineClear(x0, y0, x1, y1) {
   const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.ceil(L / .6)), nx = -(y1 - y0) / (L || 1) * .5, ny = (x1 - x0) / (L || 1) * .5;
   for (let k = 6; k <= n; k += 6) if (isWater(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n)) return false; // a quick look first: most blocked lines cross open water
   let ph = heightAt(x0, y0);
-  for (let k = 1; k <= n; k++) { const x = x0 + (x1 - x0) * k / n, y = y0 + (y1 - y0) * k / n; if (isWater(x, y) || isWater(x + nx, y + ny) || isWater(x - nx, y - ny)) return false; const h = heightAt(x, y); if (Math.abs(h - ph) > 3.6) return false; ph = h; }
+  for (let k = 1; k <= n; k++) { const x = x0 + (x1 - x0) * k / n, y = y0 + (y1 - y0) * k / n; if (isWater(x, y) || isWater(x + nx, y + ny) || isWater(x - nx, y - ny) || isPeak(x, y) || isPeak(x + nx * .7, y + ny * .7) || isPeak(x - nx * .7, y - ny * .7)) return false; const h = heightAt(x, y); if (Math.abs(h - ph) > 3.6) return false; ph = h; }
   return true;
 }
 // returns { pts } (waypoints, the last one is the goal), { fail: "unreach" } when the whole reachable land was searched, or { fail: "cap" }
@@ -853,11 +906,11 @@ const RF = { gs: new Float32Array(90001), par: new Int32Array(90001), st: new Ui
 function findRoute(W, x0, y0, x1, y1) {
   const S = W.S, D = Math.hypot(x1 - x0, y1 - y0), s = D < 50 ? 1 : D < 130 ? 2 : D < 300 ? 4 : 6, mg = 30 + D * .35;
   const xa = Math.min(x0, x1) - mg, ya = Math.min(y0, y1) - mg, nw = Math.ceil((Math.max(x0, x1) + mg - xa) / s) + 1, nh = Math.ceil((Math.max(y0, y1) + mg - ya) / s) + 1;
-  if (nw * nh > 90000) return { fail: "cap" };
+  if (isPeak(x1, y1)) return { fail: "unreach" }; if (nw * nh > 90000) return { fail: "cap" };
   const N = nw * nh, gs = RF.gs, par = RF.par, st = RF.st, wk = RF.wk, hh = RF.hh; gs.fill(1e9, 0, N); par.fill(-1, 0, N); st.fill(0, 0, N); wk.fill(0, 0, N);
   const wx = i => xa + (i % nw) * s, wy = i => ya + Math.floor(i / nw) * s;
   const fh = S.towns.filter(t => Math.hypot(t.x - x0, t.y - y0) > 14 && Math.hypot(t.x - x1, t.y - y1) > 14);
-  const cell = i => { let v = wk[i]; if (v) return v; const x = wx(i), y = wy(i); hh[i] = heightAt(x, y); if (isWater(x, y)) v = 2; else if (isRiver(x, y)) v = 3; else { v = 1; const rl = isRoad(x, y); if (rl) v = 4; else { const o = occAt(W, x, y); if (o && !TYPES[o.type].field && o.type !== "bridge") v = 5; else if (wearAt(W, x, y) > .45) v = 7; } for (const t of fh) if (Math.abs(t.x - x) < 11 && Math.abs(t.y - y) < 11 && Math.hypot(t.x - x, t.y - y) < 11) { v = v === 4 ? 4 : 6; break; } } wk[i] = v; return v; };
+  const cell = i => { let v = wk[i]; if (v) return v; const x = wx(i), y = wy(i); hh[i] = heightAt(x, y); if (isWater(x, y) || isPeak(x, y)) v = 2; else if (isRiver(x, y)) v = 3; else { v = 1; const rl = isRoad(x, y); if (rl) v = 4; else { const o = occAt(W, x, y); if (o && !TYPES[o.type].field && o.type !== "bridge") v = 5; else if (wearAt(W, x, y) > .45) v = 7; } for (const t of fh) if (Math.abs(t.x - x) < 11 && Math.abs(t.y - y) < 11 && Math.hypot(t.x - x, t.y - y) < 11) { v = v === 4 ? 4 : 6; break; } } wk[i] = v; return v; };
   const mult = v => v === 3 ? 3 : v === 4 ? .6 : v === 5 ? 6 : v === 6 ? 5 : v === 7 ? .75 : 1;
   const sc = Math.max(0, Math.min(nw - 1, Math.round((x0 - xa) / s))), sr = Math.max(0, Math.min(nh - 1, Math.round((y0 - ya) / s))), gc = Math.max(0, Math.min(nw - 1, Math.round((x1 - xa) / s))), gr = Math.max(0, Math.min(nh - 1, Math.round((y1 - ya) / s)));
   const si = sr * nw + sc, gi = gr * nw + gc, hf = i => { const dx = Math.abs(i % nw - gc), dy = Math.abs(Math.floor(i / nw) - gr); return (Math.max(dx, dy) + .4142 * Math.min(dx, dy)) * s; };
@@ -871,6 +924,12 @@ function findRoute(W, x0, y0, x1, y1) {
     const top = hi[0]; hn--; if (hn > 0) { const f = hf_[hn], i = hi[hn]; let c = 0; for (;;) { const l = c * 2 + 1, r = l + 1; let m = c, mf = f; if (l < hn && hf_[l] < mf) { m = l; mf = hf_[l]; } if (r < hn && hf_[r] < mf) m = r; if (m === c) break; hf_[c] = hf_[m]; hi[c] = hi[m]; c = m; } hf_[c] = f; hi[c] = i; }
     return top;
   };
+  // finished tunnels join the two grid points next to their mouths
+  let link = null, via = null; if (PK) for (const b of S.b) {
+    if (b.type !== "tunnel" || !b.done) continue; const E = tunnelEnds(b), q = E.map(e => { const c0 = (e.x - xa) / s, r0 = (e.y - ya) / s; let bi = -1, bd = 1e9; if (c0 < 0 || r0 < 0 || c0 > nw - 1 || r0 > nh - 1) return -1; for (let j = Math.max(0, Math.floor(r0) - 1); j <= Math.min(nh - 1, Math.ceil(r0) + 1); j++) for (let i = Math.max(0, Math.floor(c0) - 1); i <= Math.min(nw - 1, Math.ceil(c0) + 1); i++) { const k = j * nw + i, d = Math.hypot(wx(k) - e.x, wy(k) - e.y); if (d < bd && cell(k) !== 2 && !lineBad(e.x, e.y, wx(k), wy(k))) { bd = d; bi = k; } } return bi; });
+    if (q[0] < 0 || q[1] < 0 || q[0] === q[1]) continue; link = link || new Map(); via = via || new Map(); const L = b.a * b.b + 1;
+    for (const d of [0, 1]) { if (!link.has(q[d])) link.set(q[d], []); link.get(q[d]).push({ k: q[1 - d], l: L + Math.hypot(wx(q[d]) - E[d].x, wy(q[d]) - E[d].y) + Math.hypot(wx(q[1 - d]) - E[1 - d].x, wy(q[1 - d]) - E[1 - d].y), a: E[d], b: E[1 - d] }); }
+  }
   cell(si); gs[si] = 0; push(hf(si), si); let pops = 0, found = -1; const rch = s * 1.45;
   while (hn > 0) {
     const i = pop(); if (st[i] === 2) continue; st[i] = 2;
@@ -880,12 +939,13 @@ function findRoute(W, x0, y0, x1, y1) {
     for (const [ox, oy, l] of RT_N) {
       const ni = ci + ox, nj = cj + oy; if (ni < 0 || nj < 0 || ni >= nw || nj >= nh) continue; const k = nj * nw + ni; if (st[k] === 2) continue;
       const v = cell(k); if (v === 2) continue; if (Math.abs(hh[k] - hh[i]) > 3.6 * Math.min(s, 2) * (l > 1 ? 1.2 : 1)) continue;
-      if (s > 1) { const mx = (wx(i) + wx(k)) / 2, my = (wy(i) + wy(k)) / 2; if (isWater(mx, my)) continue; }
-      const g = gs[i] + l * s * mult(v); if (g < gs[k]) { gs[k] = g; par[k] = i; push(g + hf(k) * 1.05, k); }
+      if (s > 1) { const mx = (wx(i) + wx(k)) / 2, my = (wy(i) + wy(k)) / 2; if (isWater(mx, my) || isPeak(mx, my)) continue; }
+      const g = gs[i] + l * s * mult(v); if (g < gs[k]) { gs[k] = g; par[k] = i; if (via) via.delete(k); push(g + hf(k) * 1.05, k); }
     }
+    if (link && link.has(i)) for (const q of link.get(i)) { const g = gs[i] + q.l * .7; if (st[q.k] !== 2 && g < gs[q.k]) { gs[q.k] = g; par[q.k] = i; via.set(q.k, q); push(g + hf(q.k) * 1.05, q.k); } }
   }
   if (found < 0) return { fail: "unreach" };
-  let cellsP = []; for (let i = found; i >= 0; i = par[i]) cellsP.push({ x: wx(i), y: wy(i) }); cellsP.reverse(); cellsP[0] = { x: x0, y: y0 }; cellsP.push({ x: x1, y: y1 });
+  let cellsP = []; for (let i = found; i >= 0; i = par[i]) { cellsP.push({ x: wx(i), y: wy(i) }); const q = via && via.get(i); if (q) cellsP.push({ x: q.b.x, y: q.b.y, tn: 1 }, { x: q.a.x, y: q.a.y }); } cellsP.reverse(); cellsP[0] = { x: x0, y: y0 }; cellsP.push({ x: x1, y: y1 });
   // straighten: keep only the corners that are needed
   const out = []; let a = 0;
   while (a < cellsP.length - 1) { let b = cellsP.length - 1; while (b > a + 1 && !lineClear(cellsP[a].x, cellsP[a].y, cellsP[b].x, cellsP[b].y)) b--; out.push(cellsP[b]); a = b; }
@@ -901,6 +961,14 @@ function routeOf(W, p, fd) {
   if (r && tk - r.lt <= 8 && Math.hypot(p.tx - r.tx, p.ty - r.ty) < 3.5 && Math.hypot(p.x - r.lx, p.y - r.ly) < 3) { r.lt = tk; r.lx = p.x; r.ly = p.y; return r; }
   r = { tx: p.tx, ty: p.ty, pts: null, i: 0, fail: "", lt: tk, lx: p.x, ly: p.y };
   if (W.S.phase !== "settled") { W.rt.set(p.id, r); return r; }
+  if (isPeak(p.x, p.y)) { // on the way through a tunnel (after loading, or with a new errand): first out into the open, on the side nearer to the goal
+    const b = W.S.b.find(b => b.type === "tunnel" && p.x > b.x - 1 && p.x < b.x + b.a + 1 && p.y > b.y - 1 && p.y < b.y + b.b + 1); let E = b ? tunnelEnds(b) : [];
+    for (let q = 1; q < 12 && !E.length; q++) for (let a = 0; a < 12; a++) { const x = p.x + Math.cos(a * .5236) * q, y = p.y + Math.sin(a * .5236) * q; if (!isPeak(x, y) && !wet(x, y)) { E.push({ x, y }); break; } }
+    E.sort((u, v) => Math.hypot(u.x - p.tx, u.y - p.ty) - Math.hypot(v.x - p.tx, v.y - p.ty)); r.fail = "unreach";
+    for (const e of E) { const g = { x: p.tx, y: p.ty }, f = lineBad(e.x, e.y, g.x, g.y) ? findRoute(W, e.x, e.y, g.x, g.y) : { pts: [g] }; if (f.pts) { r.pts = [{ x: e.x, y: e.y, tn: 1 }, ...f.pts]; r.fail = ""; break; } }
+    if (r.fail && E.length) { r.pts = [{ x: E[0].x, y: E[0].y, tn: 1 }, { x: E[0].x, y: E[0].y }]; r.fail = ""; } // never stay in the rock
+    W.rt.set(p.id, r); return r;
+  }
   if (fd > 3 && (fd > 28 || lineBad(p.x, p.y, p.tx, p.ty))) { const f = findRoute(W, p.x, p.y, p.tx, p.ty); if (f.pts) r.pts = f.pts; else r.fail = f.fail; }
   W.rt.set(p.id, r); return r;
 }
@@ -910,14 +978,15 @@ function walk(W, p, spd) {
   let gx = p.tx, gy = p.ty;
   const rt = routeOf(W, p, fd);
   if (rt.fail === "unreach") { if (p.trek || p.state === "pioneer") p.unr = 1; else { giveUp(W, p); return false; } }
-  if (rt.pts) { while (rt.i < rt.pts.length - 1 && Math.hypot(rt.pts[rt.i].x - p.x, rt.pts[rt.i].y - p.y) < .9) rt.i++; if (rt.i < rt.pts.length - 1) { gx = rt.pts[rt.i].x; gy = rt.pts[rt.i].y; } }
+  if (rt.pts) { while (rt.i < rt.pts.length - 1 && Math.hypot(rt.pts[rt.i].x - p.x, rt.pts[rt.i].y - p.y) < (rt.pts[rt.i].tn ? .15 : rt.pts[rt.i + 1].tn ? .3 : .9)) rt.i++; if (rt.i < rt.pts.length - 1) { gx = rt.pts[rt.i].x; gy = rt.pts[rt.i].y; } }
   const dx = gx - p.x, dy = gy - p.y, d = Math.hypot(dx, dy);
+  if (rt.pts && rt.pts[rt.i].tn) { const m = Math.min(d, spd * dt * 1.1); p.hx = p.ax = dx / (d || 1); p.hy = p.ay = dy / (d || 1); p.x += p.hx * m; p.y += p.hy * m; p.moving = true; p.blk = 0; p.steerT = 0; return false; } // straight through the tunnel
   p.steerT -= dt;
   if (p.steerT <= 0) {
     p.steerT = .5; const base = Math.atan2(dy, dx); let best = -1e9, ba = base;
     for (const off of (p.blk > .4 ? [-.9, -.45, 0, .45, .9, -1.5, 1.5, -2.2, 2.2] : [-.9, -.45, 0, .45, .9])) {
       const a = base + off, qx = p.x + Math.cos(a) * .9, qy = p.y + Math.sin(a) * .9;
-      let sc = Math.cos(off) + (d > 2 ? Math.min(1, wearAt(W, qx, qy)) * .85 : 0); if (wet(qx, qy) && !isRiver(qx, qy) || steep(p.x, p.y, qx, qy)) sc -= 10; else if (isRiver(qx, qy)) sc -= .9; else if (isRoad(qx, qy)) sc += .35;
+      let sc = Math.cos(off) + (d > 2 ? Math.min(1, wearAt(W, qx, qy)) * .85 : 0); if (wet(qx, qy) && !isRiver(qx, qy) || steep(p.x, p.y, qx, qy) || isPeak(qx, qy)) sc -= 10; else if (isRiver(qx, qy)) sc -= .9; else if (isRoad(qx, qy)) sc += .35;
       const o = occAt(W, qx, qy); if (o && !TYPES[o.type].field && o.type !== "bridge" && d > 2) sc -= 2;
       if (sc > best) { best = sc; ba = a; }
     }
@@ -926,7 +995,7 @@ function walk(W, p, spd) {
   p.hx += (p.ax - p.hx) * .7; p.hy += (p.ay - p.hy) * .7; const hl = Math.hypot(p.hx, p.hy) || 1;
   const inR = isRiver(p.x, p.y), rl = isRoad(p.x, p.y), m = Math.min(d, spd * dt * (inR ? .55 : rl === 2 ? 1.45 : rl ? 1.25 : 1)), nx = p.x + p.hx / hl * m, ny = p.y + p.hy / hl * m;
   // nobody walks into a lake: stop at the shore, look for another way, and after a while give the errand up
-  if (isWater(nx, ny) && !isWater(p.x, p.y)) { p.blk = (p.blk || 0) + dt; p.steerT = 0; p.moving = false; if (p.blk > 4) { if (p.trek || p.state === "pioneer") p.blk = 0; else giveUp(W, p); } return false; }
+  if (isWater(nx, ny) && !isWater(p.x, p.y) || isPeak(nx, ny) && !isPeak(p.x, p.y)) { p.blk = (p.blk || 0) + dt; p.steerT = 0; p.moving = false; if (p.blk > 4) { if (p.trek || p.state === "pioneer") p.blk = 0; else giveUp(W, p); } return false; }
   p.blk = 0; p.x = nx; p.y = ny; p.moving = true;
   if (inR && W.S.phase === "settled" && !p.trek) { const k = okey(p.x, p.y); W.S.wade[k] = (W.S.wade[k] || 0) + (p.trade || p.job === "visit" || p.state === "pioneer" ? 3 : 1); }
   return false;
@@ -1004,7 +1073,7 @@ function updatePerson(W, p, H) {
       if (evening(H) || deepP(p, H)) think(W, p, H);
       break;
     }
-    case "work": p.t -= DT; if (p.job === "construct") { const s = deref(W, p.obj); if (s && isSite(s)) { const TT = TYPES[s.upTo || s.type]; s.prog += DT / (TT.stages ? TT.time / TT.stages.length : TT.time) * (1 + rallyStr(S) * .3); if (s.prog >= 1) { if (s.upTo) finishUpgrade(W, s); else if (TT.stages && (s.stage || 0) < TT.stages.length - 1) { s.stage = (s.stage || 0) + 1; s.prog = 0; s.need = { ...TT.stages[s.stage] }; addLog(W, ["", "The second", "The third", "The last"][s.stage] + " stage of the " + TT.name + " begins in " + (S.towns.find(t => t.id === s.town) || {}).name + "."); W.events.push({ k: "build", b: s }); p.t = 0; } else finishBuilding(W, s); } } else p.t = 0; }
+    case "work": p.t -= DT; if (p.job === "construct") { const s = deref(W, p.obj); if (s && isSite(s)) { const TT = TYPES[s.upTo || s.type]; s.prog += DT / (TT.stages ? TT.time / TT.stages.length : s.tm || TT.time) * (1 + rallyStr(S) * .3); if (s.type === "tunnel") digOn(W, s); if (s.prog >= 1) { if (s.upTo) finishUpgrade(W, s); else if (TT.stages && (s.stage || 0) < TT.stages.length - 1) { s.stage = (s.stage || 0) + 1; s.prog = 0; s.need = { ...TT.stages[s.stage] }; addLog(W, ["", "The second", "The third", "The last"][s.stage] + " stage of the " + TT.name + " begins in " + (S.towns.find(t => t.id === s.town) || {}).name + "."); W.events.push({ k: "build", b: s }); p.t = 0; } else finishBuilding(W, s); } } else p.t = 0; }
       if (p.t <= 0) { p.sit = false; finishWork(W, p); } break;
     case "deliver": if (walk(W, p, spd * .9) || Math.hypot(p.tx - p.x, p.ty - p.y) < .7) { const s = S.b.find(b => b.id === p.carry.to); if (!s || !isSite(s)) { { const dt0 = townOf(W, p); addRes(W, dt0, p.carry.type, boosted(S, p.carry.type, p.carry.amt, dt0)); } } p.carry = null; p.state = "idle"; p.t = .3; } break;
     case "toStore": if (walk(W, p, spd * .9)) {
@@ -1059,6 +1128,17 @@ function setOver(W, b, val) {
   const S = W.S; for (let j = 0; j < b.b; j++) for (let i = 0; i < b.a; i++) { const k = (b.x + i) + ":" + (b.y + j); OVER.set(nk(b.x + i, b.y + j), val); S.over[k] = val; }
   W.events.push({ k: "over", x0: b.x - 1, y0: b.y - 1, x1: b.x + b.a + 1, y1: b.y + b.b + 1 });
 }
+// every tile dug out of the rock is worth some stone, and now and then something shines in it
+function digOn(W, s) {
+  const S = W.S, len = s.a * s.b, n = Math.min(len, Math.floor(s.prog * len)), T = S.towns.find(t => t.id === s.town) || homeTown(W);
+  while ((s.dug || 0) < n) { s.dug = (s.dug || 0) + 1; addRes(W, T, "stone", 5); if (rnd(W) < .06) { T.coin = Math.round(((T.coin || 0) + 2) * 10000) / 10000; addLog(W, "The diggers struck a vein of silver in the rock. " + T.name + " gained 2 coins."); } W.events.push({ k: "dig", b: s }); }
+}
+function tunnelOpen(W, s) {
+  const S = W.S; for (const e of tunnelEnds(s)) reveal(W, e.x, e.y, 9);
+  W.rt.clear(); W.unr.clear(); W.sgBad = null; W.sg = null; S.wall = null; S.tunnels = (S.tunnels || 0) + 1; // places nobody could walk to may be within reach now
+  addLog(W, "Daylight at the other end! The tunnel is open, " + s.a * s.b + " tiles through solid rock.");
+  milestone(W, "tunnel", "Through the Mountain", "The first tunnel is open. What was behind the wall is now a short walk away.");
+}
 function finishUpgrade(W, s) {
   const S = W.S; s.type = s.upTo; s.upTo = null; s.prog = 1; s.upAt = S.tick; s.wear = 0; delete s.need;
   addLog(W, "A house was rebuilt into " + an(TYPES[s.type].name) + ".");
@@ -1067,6 +1147,7 @@ function finishUpgrade(W, s) {
 function finishBuilding(W, s) {
   const S = W.S; s.done = true; s.prog = 1; delete s.need;
   if (s.type === "bridge") { setOver(W, s, { k: "b", z: s.z, d: s.dx ? 1 : 0 }); for (const k in S.wade) delete S.wade[k]; }
+  if (s.type === "tunnel") tunnelOpen(W, s);
   if (s.type === "fill") { setOver(W, s, { k: "f" }); occupy(W, s, false); S.b.splice(S.b.indexOf(s), 1); addLog(W, "New land: the gravel fill is done."); W.events.push({ k: "removed", b: s }); return; }
   if (s.type === "tower") reveal(W, s.x + 1, s.y + 1, TYPES.tower.reveal);
   if (s.type === "mill") milestone(W, "mill", "The Mill Turns", "Flour for bread. The Bakery is unlocked.");
@@ -1177,6 +1258,7 @@ function plan(W) {
     let bk = null, bv = 0; for (const k in S.wade) if (S.wade[k] > bv) { bv = S.wade[k]; bk = k; }
     if (bk && bv >= (GVN3(W) ? 360 : 600)) { const [bx, by] = bk.split(":").map(Number), sp = bridgeSpan(W, bx + .5, by + .5); if (S.b.some(b => b.type === "bridge" && Math.hypot(b.x - bx, b.y - by) < 10)) { S.wade[bk] = 0; sp.err = "near"; } if (!sp.err && resOf(S, richest("wood")).wood >= sp.len * 2) { addBuilding(W, "bridge", sp.x, sp.y, "ai", sp); addLog(W, "Tired of wet feet, the villagers started a bridge over the stream."); S.wade = {}; } else if (bk) S.wade[bk] = 0; }
   }
+  tunnelPlan(W);
   expeditions(W);
   // the way between two villages is known: people walk it, so no dark gaps are left between them
   S.linked = S.linked || {};
@@ -1185,6 +1267,52 @@ function plan(W) {
     const L = Math.max(1, Math.round(d / 5)); for (let k = 1; k < L; k++) reveal(W, a.x + (b.x - a.x) * k / L, a.y + (b.y - a.y) * k / L, 8); S.linked[key] = 1;
   }
   for (const t of S.towns) planTown(W, t);
+}
+// ---------- tunnels the villagers dig by themselves ----------
+// Where a rock wall forces a long way round between two villages, or keeps the explorers from a place they want to see, they look for the
+// thinnest useful spot along the straight line and dig there.
+const hitsRock = (a, b) => { const D = Math.hypot(b.x - a.x, b.y - a.y), n = Math.ceil(D); for (let k = 1; k < n; k++) if (isPeak(a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n)) return true; return false; };
+export const routeLen = (W, a, b) => { const r = findRoute(W, a.x, a.y, b.x, b.y); if (!r.pts) return r.fail === "cap" ? -1 : 1e9; let L = 0, q = a; for (const p of r.pts) { L += Math.hypot(p.x - q.x, p.y - q.y); q = p; } return L; };
+export function tunnelIdea(W, a, b) {
+  const D = Math.hypot(b.x - a.x, b.y - a.y); if (D < 12 || D > 320 || !hitsRock(a, b)) return null;
+  const L = routeLen(W, a, b); if (L < 0 || L < D * 1.08 + 10) return null; // the way round is fine
+  const ux = (b.x - a.x) / D, uy = (b.y - a.y) / D, seen = new Set(), C2 = [];
+  for (let o = -24; o <= 24; o += 3) for (let t = 3; t < D - 3; t += 1.5) {
+    const x = a.x + ux * t - uy * o, y = a.y + uy * t + ux * o; if (!isPeak(x, y) || hidden(W, x, y)) continue;
+    const sp = tunnelSpan(W, x, y); if (sp.err) continue; const k = sp.x + ":" + sp.y + ":" + sp.dx; if (seen.has(k)) continue; seen.add(k);
+    const E = tunnelEnds(sp), f = Math.hypot(E[0].x - a.x, E[0].y - a.y) + Math.hypot(E[1].x - b.x, E[1].y - b.y), g = Math.hypot(E[1].x - a.x, E[1].y - a.y) + Math.hypot(E[0].x - b.x, E[0].y - b.y);
+    C2.push({ sp, near: f < g ? 0 : 1, c: Math.min(f, g) + sp.len * 3 });
+  }
+  C2.sort((p, q) => p.c - q.c || p.sp.x - q.sp.x || p.sp.y - q.sp.y);
+  for (const q of C2.slice(0, 4)) { const E = tunnelEnds(q.sp), l1 = routeLen(W, a, E[q.near]); if (l1 < 0 || l1 > 1e8) continue; const l2 = routeLen(W, E[1 - q.near], b); if (l2 < 0 || l2 > 1e8) continue; if (l1 + l2 + q.sp.len < L - Math.max(12, q.sp.len * 1.5)) return { ...q.sp, end: q.near + 1, save: L > 1e8 ? 0 : Math.round(L - l1 - l2 - q.sp.len) }; }
+  return null;
+}
+// a wall near the village: is the land right behind it a long walk away?
+export function tunnelNear(W, t, c) {
+  const C2 = [], seen = new Set();
+  for (let r = 24; r <= 105; r += 3) for (let k = 0, n = Math.round(r * 1.3); k < n; k++) {
+    const a = k / n * 6.2832 + r, x = c.x + Math.cos(a) * r, y = c.y + Math.sin(a) * r; if (!isPeak(x, y) || hidden(W, x, y)) continue;
+    const sp = tunnelSpan(W, x, y); if (sp.err || sp.len > 12) continue; const id = sp.x + ":" + sp.y + ":" + sp.dx; if (seen.has(id)) continue; seen.add(id); C2.push({ sp, c: r + sp.len * 4 });
+  }
+  C2.sort((p, q) => p.c - q.c || p.sp.x - q.sp.x || p.sp.y - q.sp.y); const tried = [];
+  for (const q of C2) {
+    if (tried.some(o => Math.hypot(o.x - q.sp.x, o.y - q.sp.y) < 9)) continue; if (tried.length >= 8) break; tried.push(q.sp);
+    const E = tunnelEnds(q.sp), near = Math.hypot(E[0].x - c.x, E[0].y - c.y) < Math.hypot(E[1].x - c.x, E[1].y - c.y) ? 0 : 1, round = routeLen(W, E[near], E[1 - near]); if (round < Math.max(45, q.sp.len * 5)) continue;
+    const l = routeLen(W, c, E[near]); if (l < 0 || l > 1e8) continue; return { ...q.sp, end: near + 1, save: round > 1e8 ? 0 : Math.round(round - q.sp.len), wall: 1 };
+  }
+  return null;
+}
+function tunnelPlan(W) {
+  const S = W.S; if (!PK || !S.ms.pop12 || S.tick < (S.tunT || 0) || S.b.some(b => b.type === "tunnel" && !b.done)) return; S.tunT = S.tick + 1200; // every five minutes one question
+  const P = [], home = homeOf(W), dn = t => { const h = hallOf(W, t); return h ? doorOf(h) : t; }; if (S.wall) P.push(["w" + Math.round(S.wall.x) + ":" + Math.round(S.wall.y), home, S.wall]);
+  for (let i = 0; i < S.towns.length; i++) for (let j = i + 1; j < S.towns.length; j++) P.push([S.towns[i].id + "-" + S.towns[j].id, dn(S.towns[i]), dn(S.towns[j])]);
+  for (const w of S.wonders) { let t = null, bd = 220; for (const q of S.towns) { const d = Math.hypot(q.x - w.x, q.y - w.y); if (d < bd) { bd = d; t = q; } } if (t) P.push(["o" + w.id, dn(t), { x: w.x, y: w.y }, w]); } // people like to walk to the wonders they know
+  S.tunQ = S.tunQ || {}; for (const t of S.towns) if (townPop(W, t) >= 10 && S.b.filter(b => b.type === "tunnel" && b.town === t.id).length < 3) P.push(["n" + t.id, dn(t), null, null, t]);
+  const q = P.find(q => !(S.tunQ[q[0]] > S.tick)); if (!q) return; S.tunQ[q[0]] = S.tick + (q[4] ? 43200 : 172800); for (const k in S.tunQ) if (S.tunQ[k] <= S.tick) delete S.tunQ[k];
+  const sp = q[4] ? tunnelNear(W, q[4], q[1]) : tunnelIdea(W, q[1], q[2]); if (!sp) { if (q[0][0] === "w") S.wall = null; return; }
+  if (resOf(S, townAt(S, sp.x, sp.y)).wood < sp.len * 3 + 40) { delete S.tunQ[q[0]]; return; }
+  const b = addBuilding(W, "tunnel", sp.x, sp.y, "ai", sp); b.end = sp.end;
+  addLog(W, sp.wall ? "A rock wall stands near " + q[4].name + (sp.save ? ", and the land behind it is " + sp.save + " steps away on foot" : ", and nobody has ever been behind it") + ". The villagers started to dig a tunnel." : sp.save ? "Tired of walking around the mountain" + (q[3] ? " to the " + WONDERS[q[3].k].name : "") + ", the villagers started to dig a tunnel. It will save " + sp.save + " steps." : "A rock wall is in the way, so the villagers started to dig a tunnel to see what is behind it.");
 }
 const MONS = Object.keys(TYPES).filter(k => TYPES[k].mon);
 function planTown(W, T) {
@@ -1313,7 +1441,7 @@ export const WONDER_KINDS = Object.keys(WONDERS);
 export function wonderIn(W, rx, ry) {
   const cache = W.wc || (W.wc = new Map()), key = rx + "," + ry; if (cache.has(key)) return cache.get(key);
   const sd = W.S.seed | 0, Hh = c => ih(((rx * 73856093) ^ sd ^ (c * 2654435)) | 0, ((ry * 19349663) + c * 83492791 + sd) | 0);
-  let res = null; const keepOver = OVER; OVER = new Map(); // wonders belong to the land itself, never to what villagers changed
+  let res = null, cut = false; const keepOver = OVER; OVER = new Map(); // wonders belong to the land itself, never to what villagers changed
   try {
     const isl = islandOf(rx, ry);
     const pre = []; if (isl && isl.r >= 9.5 && Hh(8) < .4) pre.push("tisland");
@@ -1328,7 +1456,8 @@ export function wonderIn(W, rx, ry) {
           if (kind === "tisland") { if (i) break; x = isl.x; y = isl.y; }
           else { x = Math.round((rx * RG + 4 + Hh(10 + j * 12 + i * 2) * (RG - 8)) * 2) / 2; y = Math.round((ry * RG + 4 + Hh(11 + j * 12 + i * 2) * (RG - 8)) * 2) / 2; }
           if (Math.hypot(x, y) < 48) continue;
-          if (def.ok(x, y, heightAt(x, y))) { res = { id: key, k: kind, x, y }; break outer; }
+          if (nearPeak(x, y, 4)) { cut = true; continue; } // a rock wall stands there: look for another spot, but never one that would clear trees in land that is already known
+          if (def.ok(x, y, heightAt(x, y))) { if (cut && keptLand(x, y) > 0) break outer; res = { id: key, k: kind, x, y }; break outer; }
         }
       }
     }
@@ -1361,7 +1490,7 @@ const TKINDS = Object.keys(TREASURES), RT = 24, SCROLL_PIECES = 3;
 export const SCROLL_NAME = ["The torn top", "The middle strip", "The lower corner"];
 const tH = (W, a, b, c) => ih(((a * 73856093) ^ (W.S.seed | 0) ^ (c * 2654435)) | 0, ((b * 19349663) + c * 83492791 + (W.S.seed | 0)) | 0);
 function treasureSpot(W, x0, y0, w, h, tries, salt) {
-  for (let i = 0; i < tries; i++) { const x = Math.round((x0 + tH(W, salt, i, 11) * w) * 2) / 2, y = Math.round((y0 + tH(W, i, salt, 12) * h) * 2) / 2; if (Math.hypot(x, y) > 14 && dry(x, y) && heightAt(x, y) < 34) return { x, y }; }
+  for (let i = 0; i < tries; i++) { const x = Math.round((x0 + tH(W, salt, i, 11) * w) * 2) / 2, y = Math.round((y0 + tH(W, i, salt, 12) * h) * 2) / 2; if (Math.hypot(x, y) > 14 && dry(x, y) && heightAt(x, y) < 34 && !nearPeak(x, y, 1.5)) return { x, y }; }
   return null;
 }
 function treasureIn(W, tx, ty) {
@@ -1373,7 +1502,7 @@ function treasureIn(W, tx, ty) {
 // the three pieces of the Scroll of the Wonders: one in each of three rings around the start, on the mainland
 function scrollSpots(W) {
   if (W.ss) return W.ss; const out = []; const keepOver = OVER; OVER = new Map();
-  try { for (let i = 0; i < SCROLL_PIECES; i++) { let sp = null; for (let t = 0; t < 400 && !sp; t++) { const a = tH(W, i, t, 21) * 6.2832, d = 85 + i * 55 + tH(W, i, t, 22) * 45, x = Math.round(Math.cos(a) * d * 2) / 2, y = Math.round(Math.sin(a) * d * 2) / 2; if (dry(x, y) && heightAt(x, y) < 30 && !islandOf(Math.floor(x / ISL), Math.floor(y / ISL)) && flat(x, y)) sp = { id: "sc" + i, k: "scroll", i, x, y }; } if (sp) out.push(sp); } } finally { OVER = keepOver; }
+  try { for (let i = 0; i < SCROLL_PIECES; i++) { let sp = null; for (let t = 0; t < 400 && !sp; t++) { const a = tH(W, i, t, 21) * 6.2832, d = 85 + i * 55 + tH(W, i, t, 22) * 45, x = Math.round(Math.cos(a) * d * 2) / 2, y = Math.round(Math.sin(a) * d * 2) / 2; if (dry(x, y) && heightAt(x, y) < 30 && !nearPeak(x, y, 1.5) && !islandOf(Math.floor(x / ISL), Math.floor(y / ISL)) && flat(x, y)) sp = { id: "sc" + i, k: "scroll", i, x, y }; } if (sp) out.push(sp); } } finally { OVER = keepOver; }
   return W.ss = out;
 }
 export function debugTreasures(W) { const out = { scroll: scrollSpots(W).map(t => [t.x, t.y, Math.round(Math.hypot(t.x, t.y))]), n: 0, kinds: {} }; for (let j = -6; j < 6; j++) for (let i = -6; i < 6; i++) { const t = treasureIn(W, i, j); if (t) { out.n++; out.kinds[t.k] = (out.kinds[t.k] || 0) + 1; } } return out; }
@@ -1445,7 +1574,7 @@ function makeRumor(W) {
 // A small party walks out with food for the trip, rests every 15 tiles or so, camps at night, looks around the target,
 // and walks back the same way. A trip to 100 tiles takes a few hours of real time.
 const TREK_SPD = .6;
-const dryNear = (x, y) => { if (!isWater(x, y)) return { x, y }; for (let r = 2; r <= 10; r += 2) for (let a = 0; a < 6.3; a += .5) { const qx = x + Math.cos(a) * r, qy = y + Math.sin(a) * r; if (!isWater(qx, qy)) return { x: qx, y: qy }; } return null; };
+const dryNear = (x, y) => { if (!isWater(x, y) && !isPeak(x, y)) return { x, y }; for (let r = 2; r <= 10; r += 2) for (let a = 0; a < 6.3; a += .5) { const qx = x + Math.cos(a) * r, qy = y + Math.sin(a) * r; if (!isWater(qx, qy) && !isPeak(qx, qy)) return { x: qx, y: qy }; } return null; };
 function trekLaunch(W, tx, ty, by) {
   const S = W.S; if (S.phase !== "settled") return "Settle first.";
   if (S.trek) return "The explorers are already out.";
@@ -1453,7 +1582,7 @@ function trekLaunch(W, tx, ty, by) {
   if (d < 18) return "Too close. Pick a place farther away."; if (d > 700) return "Too far for one trip.";
   if (resOf(S, homeTown(W)).food < 24) return "Not enough food to pack. The explorers need 24.";
   const T = dryNear(tx, ty); if (!T) return "That is open water. Pick land.";
-  if (!landRoute(W, h, T)) return "There is no way there on foot (water or cliffs are in the way).";
+  if (!landRoute(W, h, T)) { if (PK && hitsRock(h, T)) { S.wall = { x: T.x, y: T.y }; return "There is no way there on foot: a rock wall is in the way. A tunnel would help (Build > Tunnel)."; } return "There is no way there on foot (water or cliffs are in the way)."; }
   const score = p => (p.role === "scout" ? 3 : 0) + (p.trait === "curious" ? 2 : p.trait === "early riser" || p.trait === "hard worker" ? 1 : 0);
   const pool = S.people.filter(p => !p.kid && !p.pioneer && !p.watch && !p.trek && !p.carry && !p.asleep && !p.inside && p.state !== "bed" && p.state !== "sleep" && p.role !== "build");
   if (pool.length < 2) return "Not enough free hands right now.";
@@ -1567,6 +1696,7 @@ export const GOALS = [
   popG(50, { food: 300, coin: 15 }),
   { t: "Find 7 wonders", d: "Boats reach the ones that lie across the sea.", v: won, n: 7, rw: { cut: 300, coin: 15 } },
   { t: "Raise the Cathedral", d: "The greatest work of all.", v: W => cntB(W, "cathedral"), n: 1, rw: { coin: 30 } },
+  { t: "Dig a tunnel", d: "Some rock walls are too steep to climb. Build > Tunnel, then tap on a wall where it is thin. The villagers also start one by themselves when a wall is in their way.", v: W => cntB(W, "tunnel"), n: 1, rw: { cut: 300, coin: 15 } },
 ];
 export const goalAt = i => i < GOALS.length ? GOALS[i] : (i - GOALS.length) % 2 ? { t: "Find " + (8 + (i - GOALS.length >> 1)) + " wonders", d: "The world is large.", v: won, n: Math.min(WONDER_KINDS.length, 8 + (i - GOALS.length >> 1)), rw: { coin: 20 } } : popG(60 + (i - GOALS.length >> 1) * 10, { coin: 20 });
 export const goalNow = W => { const g = goalAt(W.S.gi || 0); return { ...g, have: Math.min(g.n, g.v(W)) }; };
@@ -1606,7 +1736,7 @@ function trekAI(W, H) {
       const sc = hid * 10 - r * (far ? .02 : v3 ? .05 : .12) + ih(a * 31 + (S.seed & 255) + (v3 ? S.tick >> 6 : 0), r) * 4; cl.push({ sc, x, y });
     }
     cl.sort((p, q) => q.sc - p.sc); for (const c of cl.slice(0, 5)) if (landRoute(W, h, c)) { best = c.sc; tx = c.x; ty = c.y; break; }
-    if (best < -1e8) { S.trekRetry = S.tick + 28800; return; }
+    if (best < -1e8) { if (PK && cl.length && hitsRock(h, cl[0])) S.wall = { x: cl[0].x, y: cl[0].y }; S.trekRetry = S.tick + 28800; return; }
   }
   const err = trekLaunch(W, tx, ty, "ai"); if (err) S.trekRetry = S.tick + 7200;
 }
@@ -1777,7 +1907,7 @@ function boatDiscover(W) {
 // ---------- the whole world, one tick ----------
 export function pathAt(S, d) { const P = S.wagon.path; if (!P) return { x: S.wagon.x, y: S.wagon.y }; const i = clamp(Math.floor(d / .25), 0, P.length - 1); return P[i]; }
 // several worlds can live in one page (e.g. while resyncing); terrain helpers follow the active one
-export function activate(W) { if (ACTIVE === W) return; ACTIVE = W; ISLC = new Map(); resetElevCache(); GVN = W.gvn || 0; SX = W.sx; SY = W.sy; DX = W.dx; DY = W.dy; OVER = W.over; ROAD = W.road; ROADN = W.roadN; }
+export function activate(W) { if (ACTIVE === W) return; ACTIVE = W; ISLC = new Map(); resetElevCache(); GVN = W.gvn || 0; PK = W.pk || null; SX = W.sx; SY = W.sy; DX = W.dx; DY = W.dy; OVER = W.over; ROAD = W.road; ROADN = W.roadN; }
 export function step(W) {
   activate(W);
   const S = W.S; S.tick++;
@@ -1858,7 +1988,7 @@ export function step(W) {
       }
     }
     // everything built slowly wears; the builders mend it (planks and cut stone hold longer)
-    if (S.tick % 20 === 0) for (const b of S.b) if (b.done && b.type !== "bridge" && b.type !== "field" && !TYPES[b.type].hall) { b.wear = Math.min(1, (b.wear || 0) + 5 / (TYPES[b.type].deco || TYPES[b.type].mon ? 345600 : 172800) * (b.good ? .6 : 1)); if (b.fixing && S.tick - b.fixing > 2400) b.fixing = 0; }
+    if (S.tick % 20 === 0) for (const b of S.b) if (b.done && b.type !== "bridge" && b.type !== "tunnel" && b.type !== "field" && !TYPES[b.type].hall) { b.wear = Math.min(1, (b.wear || 0) + 5 / (TYPES[b.type].deco || TYPES[b.type].mon ? 345600 : 172800) * (b.good ? .6 : 1)); if (b.fixing && S.tick - b.fixing > 2400) b.fixing = 0; }
     if (S.rally) { S.rally.t += DT; if (S.rally.t > 120) { addLog(W, "The rally is over. Everyone goes back to their own work."); S.rally = null; } }
     S.roleT -= DT; if (S.roleT <= 0) { S.roleT = 20; assignRoles(W); }
     if (S.tick % 40 === 0) { goalCheck(W); discoverCheck(W); if (S.boats.length) boatDiscover(W); }

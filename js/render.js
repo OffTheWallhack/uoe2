@@ -91,6 +91,19 @@ function fieldPix(b, x, y, gx, gy, P, h, h2) {
 const SAND = [[214, 196, 146], [226, 210, 160], [236, 224, 180]], WETSAND = [[178, 160, 116], [196, 178, 132]], ROCK = [[112, 104, 94], [132, 122, 108], [152, 142, 126], [96, 88, 80]];
 // short level strokes of light on the water, in screen pixels
 function dash(gx, gy, n) { const o = (M.ih(gy, 91) * 9) | 0, q = Math.floor((gx + o) / 9), r = M.ih(q * 5 + 3, gy * 3 + 1); return r < n && ((gx + o) % 9 + 9) % 9 < 3 + r / n * 5; }
+// rock walls: grey stone with long cracks, lit slabs on top and snow on the highest parts
+const PEAK = [[88, 86, 92], [120, 117, 117], [150, 146, 141], [182, 178, 169]];
+function wallPix(gx, z, h, h2, up, P) {
+  const cr = M.vn(gx * .9 + 40, z * .16, 1.9), bd = M.vn(gx * .13, z * .55 + 70, 1.3); let t = cr * 2.2 + bd * 1.3 - .35 + (h - .5) * .5; if (cr < .2) t = 0;
+  let c = PEAK[Math.max(0, Math.min(3, t | 0))]; if (up < 4) c = P.snow ? P.g[2] : PEAK[2]; else if (h2 > .985 && !P.snow) c = [96, 116, 70]; return c;
+}
+function peakPix(x, y, ht, h, h2, P) {
+  const sl = (hR(x + .25, y) - hR(x - .25, y)) + (hR(x, y + .25) - hR(x, y - .25)); // brighter towards the light, like the meadows
+  let t = 2 + M.clamp(sl * .3, -1.9, 1.5) + (h - .5) * .7 + (M.vn(x * 1.7, y * 1.7, 1.5) - .5) * 1.1, c = PEAK[Math.max(0, Math.min(3, t | 0))];
+  const pat = (M.vn(x * 1.1 + 9, y * 1.1, 1.8) - .5) * .9 + (h - .5) * .25, sn = P.snow ? .95 + M.clamp(sl * .13, -1.3, .3) + pat : (ht - 58) / 14 + M.clamp(sl * .05, -.5, .2) + pat; // snow lies on the flat ledges, bare rock shows on the steep dark sides
+  if (sn > .45) c = sl < -2 ? [184, 198, 216] : sl < 0 ? [214, 224, 236] : [240, 244, 250]; else if (h2 < .035 && ht < 46 && !P.snow) c = [98, 112, 74];
+  return c;
+}
 function pix(ch, gx, gy, P, x, y, face, z) {
   const g = ch.g, i = Math.min(C4 - 1, Math.floor((x - ch.x0) * 4)), j = Math.min(C4 - 1, Math.floor((y - ch.y0) * 4)), k = j * C4 + i, h = M.ih(gx, gy), h2 = M.ih(gx * 7 + 3, gy * 5 + 1);
   const lk = g.lk[k], lf = g.lf[k], fd = g.fd[k];
@@ -104,9 +117,11 @@ function pix(ch, gx, gy, P, x, y, face, z) {
   if (face > 1) { // cliff face: layered rock
     const hh = hR(x, y); if (hh - z < 1.3) return P.snow ? P.g[2] : (hh < 3 ? SAND[0] : P.g[0]);
     let c = ROCK[((Math.floor(z / 3) + (h < .2 ? 1 : 0)) & 1) + (h2 < .3 ? 2 : 0)]; if (h2 > .93) c = ROCK[3];
+    if (hh - z > 2 && z > 8 && M.isPeak(x, y)) c = wallPix(gx, z, h, h2, hh - z, P);
     const sh = face === 2 ? .72 : .98; return [c[0] * sh, c[1] * sh, c[2] * sh];
   }
   const ht = z;
+  if (ht > 14 && M.isPeak(x, y)) return peakPix(x, y, ht, h, h2, P);
   if (ov && ov.k === "f") { let c = h < .33 ? [146, 138, 124] : h < .66 ? [170, 160, 142] : [124, 116, 104]; if (h2 < .1) c = [196, 188, 170]; if (P.snow && h2 < .5) c = P.g[2]; return c; }
   const rl = M.isRoad(x, y);
   if (rl) {
@@ -598,6 +613,7 @@ const blit = (s, x, y) => { if (s.at) ctx.drawImage(s.at, s.u, s.v, s.w, s.h, x,
 const TREEN = { oak: "Oak", birch: "Birch", dwarf: "Dwarf pine", willow: "Bog willow", maple: "Maple", larch: "Golden larch", fspruce: "Frost spruce" };
 // Trees, rocks, bushes and reeds stand still, so their sorted list is kept and only made again twice a second, or when the view has moved
 // past the margin around it. In every picture it is merged with the people, animals and houses.
+const cutSprite = (a, n) => ({ at: a.at || a.canvas, u: a.u || 0, v: a.v || 0, w: a.w, h: a.h - n, ax: a.ax, ay: a.ay });
 let still = null; const SM = 64;
 function stillThings(vis, VWa, VHa) {
   const q = still; if (q && q.W === W && q.season === season && q.VWa === VWa && q.VHa === VHa && T - q.t < .5 && T >= q.t && Math.abs(vx0 - SM - q.ox) < SM && Math.abs(vy0 - SM - q.oy) < SM) return q;
@@ -610,6 +626,7 @@ function stillThings(vis, VWa, VHa) {
         if (t.sapling) { const g = M.clamp(1 - (t.regrow || 0) / 1200, 0, .999), s2 = SP.bld.sapling[(t.t === "oak" || t.t === "birch" ? 2 : 0) + (g > .5 ? 1 : 0)]; spr(ents, s2, t.x, t.y, t.x + t.y, { t: "Young tree", d: "A young tree. Growing." }, VWa, VHa); continue; }
         if (!t.cleared || !M.occAt(W, t.x, t.y)) spr(ents, SP.stump, t.x, t.y, t.x + t.y, t.cleared ? null : { t: "Stump", d: t.cleared ? "Cleared." : "Sprouts again in time, or rots away." }, VWa, VHa); continue; }
       const a = treeSprite(t), x = x0 - a.ax, y = y0 - a.ay;
+      if (t._oc === undefined) t._oc = Math.round(M.rockShade(t.x, t.y)); if (t._oc > 2) { if (a.h - 6 > t._oc) ents.push({ depth: t.x + t.y, s: cutSprite(a, t._oc), x, y, box: null, tree: t, bx: x0, by: y0 }); continue; } // only the crown looks over the rock
       ents.push({ depth: t.x + t.y, s: a, x, y, box: null, tree: t, bx: x0, by: y0 });
     }
     for (const b of ch.bushes) { if (b.gone || M.hidden(W, b.x, b.y)) continue; if (b.mush) { const has = b.berries > 0 && !P.snow; spr(ents, (has ? SP.mush : SP.mushBare)[Math.floor(b.v * 3) % 3], b.x, b.y, b.x + b.y, { t: "Mushrooms", d: has ? "Boletes and chanterelles. Mind the red one." : "Picked clean. More will grow." }, VWa, VHa); continue; } if (b.bog) { const has = b.berries > 0 && !P.snow; spr(ents, (has ? SP.reed : SP.reedBare)[Math.floor(b.v * 3) % 3], b.x, b.y, b.x + b.y, { t: "Bog reeds", d: has ? "Cranberries hide among the reeds." : "No berries right now." }, VWa, VHa); continue; } const has = b.berries > 0 && P.berry; spr(ents, (has ? SP.bush : SP.bushBare)[Math.floor(b.v * 3) % 3], b.x, b.y, b.x + b.y, { t: "Berry bush", d: has ? "Ripe berries to pick." : "No berries right now." }, VWa, VHa); }
@@ -647,6 +664,7 @@ function drawEntities(vis, hour, VWa, VHa) {
       if (R0.food > 0) spr(ents, SP.food[tier(R0.food)], st.x - .5, st.y - 1.1, st.x + st.y - 1.6, inf, VWa, VHa);
       continue;
     }
+    if (b.type === "tunnel") { drawTunnel(ents, b, info, hour); continue; }
     if (b.type === "bridge" || b.type === "fill") { if (!b.done) { const ws = { x: b.x + b.a / 2, y: b.y + b.b / 2 }, X = Math.round(sx(ws.x, ws.y) - vx0), Y = Math.round(gyH(ws.x, ws.y) - vy0); ents.push({ depth: ws.x + ws.y, draw: () => siteMarks(b), box: [X - 16, Y - 10, X + 16, Y + 6, info] }); } else { const X = Math.round(sx(b.x + b.a / 2, b.y + b.b / 2) - vx0), Y = Math.round(gyH(b.x + b.a / 2, b.y + b.b / 2) - vy0); hitsPush([X - 10, Y - 6, X + 10, Y + 4, info]); } continue; }
     if (b.type === "fold") drawFold(ents, b, info);
     const s = bSprite(b); if (!s) continue;
@@ -691,11 +709,11 @@ function drawEntities(vis, hour, VWa, VHa) {
   { const o = S.ox, x = Math.round(sx(o.x, o.y) - vx0), y = Math.round(gyH(o.x, o.y) - vy0), fl = S.phase === "travel" ? (wg.hx - wg.hy >= 0 ? 1 : -1) : 1, fr = S.phase === "travel" ? Math.floor(T * 5) % 2 : 0; ents.push({ depth: o.x + o.y, draw: () => drawOx(x, y, fl, fr), box: [x - 5, y - 7, x + 6, y + 1, { t: "Ox", d: "Pulled the wagon all the way here. Now it grazes." }] }); }
   for (const p of S.people) {
     if (p.asleep || p.inside) continue; const x = Math.round(sx(p.x, p.y) - vx0), y = Math.round(gyH(p.x, p.y) - vy0); if (x < -6 || x > VWa + 6 || y < -4 || y > VHa + 10) continue;
-    if (M.hidden(W, p.x, p.y)) continue;
+    if (M.hidden(W, p.x, p.y) || M.isPeak(p.x, p.y) || M.rockShade(p.x, p.y) > 6) continue; // in a tunnel, or behind the mountain
     const fr = p.moving ? Math.floor(T * 6 + p.id) % 2 : 0;
     ents.push({ depth: p.x + p.y + .2, draw: () => drawPerson(x, y, p, fr), box: [x - 3, y - 9, x + 4, y + 1, { t: p.name, d: (p.act || "") + ". " + p.trait[0].toUpperCase() + p.trait.slice(1) + "." + (p.kid ? " Child of " + (p.par || []).join(" and ") + ". Grown up in " + Math.max(1, Math.ceil((p.kid - S.tick) / 14400)) + " h." : p.par ? " Born here to " + p.par.join(" and ") + "." : "") }], p });
   }
-  const dg = S.dog; if (dg && !M.hidden(W, dg.x, dg.y)) { const x = Math.round(sx(dg.x, dg.y) - vx0), y = Math.round(gyH(dg.x, dg.y) - vy0); ents.push({ depth: dg.x + dg.y + .15, draw: () => drawDog(x, y, dg), box: [x - 4, y - 5, x + 4, y + 1, { t: dg.name, d: dg.sleep ? "Sleeping by the camp. Twitching paws, chasing dream rabbits." : "The village dog. Follows " + ((S.people.find(p => p.id === dg.owner) || {}).name || "everyone") + " everywhere." }] }); }
+  const dg = S.dog; if (dg && !M.hidden(W, dg.x, dg.y) && !M.isPeak(dg.x, dg.y) && M.rockShade(dg.x, dg.y) <= 4) { const x = Math.round(sx(dg.x, dg.y) - vx0), y = Math.round(gyH(dg.x, dg.y) - vy0); ents.push({ depth: dg.x + dg.y + .15, draw: () => drawDog(x, y, dg), box: [x - 4, y - 5, x + 4, y + 1, { t: dg.name, d: dg.sleep ? "Sleeping by the camp. Twitching paws, chasing dream rabbits." : "The village dog. Follows " + ((S.people.find(p => p.id === dg.owner) || {}).name || "everyone") + " everywhere." }] }); }
   ents.sort((a, b) => a.depth - b.depth);
   const st = stillThings(vis, VWa, VHa), SL = st.list, dx = st.ox - vx0, dy = st.oy - vy0; let si = 0;
   hdx = dx; hdy = dy;
@@ -713,6 +731,27 @@ function drawEntities(vis, hour, VWa, VHa) {
 }
 let textAnchors = [];
 function hitsPush(b) { hits.push(b); }
+// The mouth of a tunnel that looks towards us (+x or +y); the other mouth is behind the mountain and only its lamp post is drawn.
+let mouths = null;
+function mouthSprite(dx) {
+  if (!mouths) mouths = [0, 1].map(d => { // a slanted wall face: 25 px wide, dropping (or rising) one pixel every two
+    const w = 25, h = 36, c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d");
+    for (let i = 0; i < w; i++) { const u = i - 12, a = Math.abs(u), base = 28 + Math.round((d ? -u : u) / 2), top = Math.round(19 * Math.sqrt(1 - (a / 13) ** 2 * .9)), hole = a > 8 ? 0 : Math.round(14 * Math.sqrt(1 - (a / 9) ** 2 * .9));
+      for (let q = 0; q < top; q++) { x.fillStyle = q < hole ? (q > hole - 3 ? "#0a080a" : a > 5 ? "#221a18" : "#141014") : (q + (a >> 1)) % 4 === 0 || (a + (q >> 2)) % 5 === 0 ? "#6a645c" : u < 0 === !d ? "#c4bcac" : "#a0988a"; x.fillRect(i, base - q, 1, 1); }
+      if (a === 8 || a === 7) { x.fillStyle = "#8a5e36"; x.fillRect(i, base - 9, 1, 10); } if (a <= 8) { x.fillStyle = a === 8 ? "#5a3a20" : "#b07c48"; x.fillRect(i, base - 10, 1, 1); x.fillStyle = "#7a5230"; x.fillRect(i, base - 9, 1, 1); } }
+    return { canvas: c, w, h, ax: 12, ay: 28 }; });
+  return mouths[dx ? 0 : 1];
+}
+function drawTunnel(ents, b, info, hour) {
+  const E = M.tunnelEnds(b), s = mouthSprite(b.dx), len = b.a * b.b, F = b.dx ? { x: b.x + b.a - .02, y: b.y + .5 } : { x: b.x + .5, y: b.y + b.b - .02 }; info.d = b.done ? "A way through the rock, " + len + " tiles long." : "The diggers are " + Math.min(len, b.dug || 0) + " of " + len + " tiles deep in the rock.";
+  const dugFront = b.done || (b.end || 2) === 2 || b.prog > .97, X = Math.round(sx(F.x, F.y) - vx0), Y = Math.round(sy(F.x, F.y) - hR(E[1].x, E[1].y) - vy0);
+  if (dugFront && !M.hidden(W, E[1].x, E[1].y) && (b.done || b.prog > 0)) ents.push({ depth: F.x + F.y + .1, draw: () => { ctx.drawImage(s.canvas, X - s.ax, Y - s.ay); if (!b.done) { ctx.fillStyle = "#8a6038"; ctx.fillRect(X - 13, Y - 21, 1, 21); ctx.fillRect(X + 13, Y - 21, 1, 21); ctx.fillRect(X - 14, Y - 21, 29, 1); ctx.fillRect(X - 14, Y - 14, 29, 1); } }, box: [X - 13, Y - 21, X + 13, Y + 6, info] });
+  E.forEach((e, i) => { // a lamp and, while they dig, a heap of stone in front of the mouth
+    if (M.hidden(W, e.x, e.y) || M.rockShade(e.x, e.y) > 6) return; if (!b.done && (b.end || 2) !== i + 1) return; const lx = e.x + (b.dx ? .1 : .85), ly = e.y + (b.dx ? .85 : .1), x = Math.round(sx(lx, ly) - vx0), y = Math.round(gyH(lx, ly) - vy0);
+    ents.push({ depth: lx + ly, draw: () => { ctx.fillStyle = "#4a3220"; ctx.fillRect(x, y - 9, 1, 9); ctx.fillRect(x, y - 9, 3, 1); ctx.fillStyle = nightOf(hour) > .2 ? "#ffd86a" : "#c8a050"; ctx.fillRect(x + 2, y - 8, 1, 2); }, box: [x - 5, y - 10, x + 6, y + 2, info] });
+    if (!b.done) { const q = SP.stone[(b.dug || 0) > len / 2 ? 1 : 0], hx = e.x + (b.dx ? .7 : -1), hy = e.y + (b.dx ? -1 : .7); spr(ents, q, hx, hy, hx + hy, info, Vw, Vh); }
+  });
+}
 function siteMarks(b) {
   ctx.fillStyle = "#8a6038";
   for (let j = 0; j < b.b; j++) for (let i = 0; i < b.a; i++) { const x = b.x + i + .5, y = b.y + j + .5, X = Math.round(sx(x, y) - vx0), Y = Math.round(gyH(x, y) - vy0); if ((i + j) % 2 === 0 || b.prog * b.a * b.b > i + j * b.a) { ctx.fillRect(X - 5, Y - 1, 10, 2); ctx.fillStyle = "#5a3c24"; ctx.fillRect(X - 1, Y - 6, 1, 6); ctx.fillStyle = "#8a6038"; } }
@@ -902,6 +941,7 @@ export function thumb(type, size = 44) {
   if (!SP) setSeason(season);
   const c = document.createElement("canvas"); c.width = size; c.height = size; const x = c.getContext("2d"); x.imageSmoothingEnabled = false;
   if (type === "field") { x.fillStyle = "#6a4a30"; x.beginPath(); x.moveTo(size / 2, size * .3); x.lineTo(size * .95, size * .55); x.lineTo(size / 2, size * .8); x.lineTo(size * .05, size * .55); x.closePath(); x.fill(); x.strokeStyle = "#d6aa40"; for (let i = 0; i < 5; i++) { x.beginPath(); x.moveTo(size * (.2 + i * .1), size * (.6 - i * .05)); x.lineTo(size * (.4 + i * .1), size * (.7 - i * .05)); x.stroke(); } return c; }
+  if (type === "tunnel") { x.fillStyle = "#74706e"; x.beginPath(); x.moveTo(size * .04, size * .82); x.lineTo(size * .3, size * .3); x.lineTo(size * .45, size * .42); x.lineTo(size * .64, size * .14); x.lineTo(size * .97, size * .82); x.fill(); x.fillStyle = "#eef2f8"; x.beginPath(); x.moveTo(size * .64, size * .14); x.lineTo(size * .55, size * .27); x.lineTo(size * .66, size * .33); x.lineTo(size * .72, size * .3); x.fill(); x.fillStyle = "#a49c90"; x.fillRect(size * .32, size * .5, size * .36, size * .32); x.fillStyle = "#120f12"; x.fillRect(size * .38, size * .57, size * .24, size * .25); return c; }
   if (type === "bridge" || type === "fill") { const f = type === "fill"; x.fillStyle = f ? "#2e5a7a" : "#3a6a8a"; x.fillRect(0, size * .55, size, size * .3); x.fillStyle = f ? "#a89c84" : "#a8743e"; if (f) { x.beginPath(); x.moveTo(size * .1, size * .7); x.lineTo(size * .5, size * .45); x.lineTo(size * .9, size * .7); x.lineTo(size * .5, size * .85); x.fill(); } else { x.fillRect(size * .08, size * .5, size * .84, size * .12); x.fillStyle = "#5a3c24"; for (let i = 0; i < 5; i++) x.fillRect(size * (.1 + i * .2), size * .38, 2, size * .4); } return c; }
   const s = bSprite({ type }); if (!s) return c;
   const k = Math.max(1, Math.floor(Math.min(size / s.w, size / s.h) * 10) / 10), w = s.w * k, h = s.h * k;
@@ -913,6 +953,7 @@ function mmColor(x, y) {
   if (e < M.SEA) return P.water[e < M.SEA - .03 ? 0 : 1];
   if (M.isRiver(x, y)) return P.water[1];
   const h = M.heightAt(x, y), lk = M.lakeV(x, y);
+  if (M.isPeak(x, y)) return h > 50 ? [226, 230, 236] : [122, 118, 116];
   if (lk > .6 && h < 2.6) return P.snow ? P.g[2] : [214, 196, 146];
   if (M.desertV(x, y) > 0) return P.snow ? P.g[2] : [228, 196, 124];
   if (M.swampV(x, y) > 0) return P.snow ? P.g[2] : [74, 84, 50];

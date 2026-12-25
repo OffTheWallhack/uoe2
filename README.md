@@ -69,3 +69,12 @@ so the browser can keep simulating between server saves without drifting.
 - **Goals** (`GOALS`, `goalCheck`): one next step at a time with a small reward (`S.gi`). An older world starts at the first goal it has not reached, without rewards for the earlier ones.
 - **Feast** (`holdFeast`): turns surplus food and ale into an hour of faster walking and more newcomers, at most every four hours.
 - **Great works:** Great Fountain (more children) and Cathedral (more newcomers) follow after the Bell Tower.
+
+## Rock walls and tunnels (25 December 2026)
+
+- **Rock walls** (`peakV`, `isPeak`, `keptLand` in `js/sim.js`): long, thin mountain walls that nobody can climb, made from the seed, never within 60 steps of the start and never across a river. `heightAt` already contains them. They exist only in worlds of version 3.
+- **Older worlds keep the land they knew:** the first time such a world is opened, `S.pk.k` remembers all its chunks. Walls appear only beyond them (about two chunks away), so nobody is walled in and saved trees keep their numbers. Never change `peakV` for existing worlds without a new version number in `S.pk`.
+- **Anything that walks, builds or is placed** must ask `isPeak` as well as `isWater`. Things behind a wall are hidden or cut off (`rockShade`), so nothing seems to stand on top of it.
+- **Tunnels** (`tunnelSpan`, `tunnelEnds`): a building one tile wide, up to 18 tiles long, along x or y. The land itself is not changed. `findRoute` joins the two mouths (`link`), a way point with `tn` means "straight through the rock", and whoever is in the rock is not drawn. The diggers bring out 5 stone per tile and sometimes find silver.
+- **Who decides:** the Mayor (Build > Tunnel, from 12 villagers) or the villagers themselves (`tunnelPlan`, one question every five minutes): between two villages, towards a wonder, where explorers were stopped (`S.wall`), or through a wall near a village when the land behind it is a long way round (`tunnelNear`).
+- Check: `node tests/tunnels.mjs 11 40`.
